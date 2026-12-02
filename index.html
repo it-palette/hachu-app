@@ -1,0 +1,968 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<title>発注書アプリ</title>
+</head><body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+/* 現場事務所の台帳：上にタブ、作業面は広く。帳票プレビューは常に「紙」の見た目 */
+:root{
+  --bg:#f4f5f7; --surface:#ffffff; --line:#d5d9e0; --line-soft:#e6e9ee;
+  --fg:#1d2430; --muted:#5d6676; --accent:#2a4d8f; --accent-soft:#e3eaf7;
+  --kari:#b7791f; --kari-soft:#fbf0dc; --kakutei:#2a4d8f; --kakutei-fg:#ffffff;
+  --done:#2f7a4f; --sat:#e8eef9; --sun:#fbe9e9; --danger:#b42318;
+  --paper:#ffffff; --paper-ink:#111111; --paper-line:#333333; --paper-shadow:rgba(20,30,50,.12);
+  --f-body:"Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
+  --f-form:"BIZ UDPGothic","Noto Sans JP","Yu Gothic",sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#151a22; --surface:#1d2430; --line:#36404f; --line-soft:#2a3240;
+  --fg:#e6eaf0; --muted:#a2acbb; --accent:#8fb0ec; --accent-soft:#25324a;
+  --kari:#e0a84a; --kari-soft:#3a2f1c; --kakutei:#6f95dd; --kakutei-fg:#0f1520;
+  --done:#6cc08f; --sat:#1f2a3d; --sun:#3a2226; --danger:#f0857a; --paper-shadow:rgba(0,0,0,.5);
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#151a22; --surface:#1d2430; --line:#36404f; --line-soft:#2a3240;
+  --fg:#e6eaf0; --muted:#a2acbb; --accent:#8fb0ec; --accent-soft:#25324a;
+  --kari:#e0a84a; --kari-soft:#3a2f1c; --kakutei:#6f95dd; --kakutei-fg:#0f1520;
+  --done:#6cc08f; --sat:#1f2a3d; --sun:#3a2226; --danger:#f0857a; --paper-shadow:rgba(0,0,0,.5);
+  color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+table{font-size:inherit}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:14px;line-height:1.6}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 48px;max-width:1400px;margin:0 auto}
+header.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin-bottom:12px}
+header.top h1{font-size:20px;margin:0;font-weight:700}
+.sample{font-size:12px;color:var(--muted)}
+nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
+nav.tabs button{border:0;background:none;color:var(--muted);padding:10px 14px;font:inherit;font-weight:500;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+nav.tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+button,select,input,textarea{font:inherit;color:inherit}
+input,select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-width:0}
+textarea{width:100%;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.btn.danger{color:var(--danger)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;margin-bottom:12px}
+.field{display:flex;flex-direction:column;gap:2px;min-width:0}
+.field>span{font-size:12px;color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px}
+.hint{font-size:12px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:12px;color:var(--muted);margin:4px 0 10px}
+.chip{display:inline-block;width:28px;height:12px;border-radius:3px;vertical-align:middle;margin-right:4px}
+.chip.kari{background:var(--kari-soft);border:1.5px dashed var(--kari)}
+.chip.kakutei{background:var(--kakutei)}
+.chip.done{background:var(--kakutei);box-shadow:inset 0 0 0 2px var(--done)}
+
+/* 工程表 */
+.ktitle{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline;margin:8px 0}
+.ktitle h2{margin:0;font-size:18px}
+.ktitle .kari-flag{color:var(--kari);font-weight:700}
+.gridbox{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+table.grid{border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+table.grid th,table.grid td{border:1px solid var(--line-soft);padding:0;height:30px;text-align:center}
+table.grid thead th{background:var(--surface);font-weight:500;color:var(--muted);position:sticky;top:0}
+table.grid .d{width:30px;min-width:30px}
+table.grid .sat{background:var(--sat)}
+table.grid .sun{background:var(--sun)}
+table.grid .today{box-shadow:inset 0 -3px 0 var(--accent)}
+table.grid .room{width:70px;min-width:70px;font-weight:700;background:var(--surface);position:sticky;left:0;z-index:1;padding:0 4px}
+table.grid .trade{width:104px;min-width:104px;text-align:left;padding:0 6px;background:var(--surface);position:sticky;left:70px;z-index:1}
+table.grid .vendor{width:96px;min-width:96px;text-align:left;padding:0 6px;color:var(--muted);font-size:11px}
+td.cell{cursor:cell}
+td.cell:hover{outline:1px solid var(--accent);outline-offset:-1px}
+.bar{display:block;width:calc(100% - 4px);margin:0 2px;height:22px;border-radius:5px;font-size:11px;line-height:20px;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;text-align:left}
+.bar.kari{background:var(--kari-soft);border:1.5px dashed var(--kari);color:var(--fg)}
+.bar.kakutei{background:var(--kakutei);border:1.5px solid var(--kakutei);color:var(--kakutei-fg)}
+.bar.done{box-shadow:inset 0 0 0 2px var(--done)}
+.bar.sel{outline:2px solid var(--fg);outline-offset:1px}
+.addrow td{height:34px;text-align:left;padding:0 6px}
+.addrow select{font-size:12px;padding:2px 4px}
+.kfoot{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+@media (max-width:760px){.kfoot{grid-template-columns:1fr}}
+
+/* 編集パネル */
+.editor{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));width:min(380px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px var(--paper-shadow);padding:14px;z-index:20;display:flex;flex-direction:column;gap:10px}
+.editor h3{margin:0;font-size:15px;display:flex;justify-content:space-between;align-items:center}
+.editor .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:var(--surface);padding:6px 16px;cursor:pointer}
+.seg button[aria-pressed="true"].k{background:var(--kari-soft);color:var(--kari);font-weight:700}
+.seg button[aria-pressed="true"].c{background:var(--kakutei);color:var(--kakutei-fg);font-weight:700}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+.note{font-size:12px;padding:8px 10px;border-radius:6px;background:var(--accent-soft)}
+
+/* 帳票 */
+.doclayout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:980px){.doclayout{grid-template-columns:minmax(0,1fr)}}
+.form{display:flex;flex-direction:column;gap:10px}
+.form .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.form .g3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}
+@media (max-width:520px){.form .g2,.form .g3{grid-template-columns:1fr}}
+.doclist{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}
+.status{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent)}
+.status.sent{background:transparent;border:1px solid var(--done);color:var(--done)}
+.items{display:flex;flex-direction:column;gap:6px}
+.item{display:grid;grid-template-columns:2fr 70px 90px 1.4fr 32px;gap:6px}
+@media (max-width:520px){.item{grid-template-columns:1fr 1fr}.item .x{justify-self:end}}
+.paperbox{overflow-x:auto;padding:8px 0}
+.paper{background:var(--paper);color:var(--paper-ink);font-family:var(--f-form);width:560px;min-height:792px;margin:0 auto;padding:36px 34px;box-shadow:0 4px 18px var(--paper-shadow);font-size:12px;line-height:1.5;display:flex;flex-direction:column;gap:10px}
+.paper h4{text-align:center;font-size:20px;letter-spacing:.3em;margin:0}
+.paper .pdate{text-align:right;border-bottom:1px solid var(--paper-line);align-self:end;min-width:150px;padding:0 4px}
+.paper .pto{display:flex;justify-content:flex-start;align-items:baseline;gap:8px;border-bottom:1px solid var(--paper-line);width:62%;margin:6px 0 4px;font-size:15px;padding:0 4px 2px}
+.paper table{width:100%;border-collapse:collapse}
+.paper th,.paper td{border:1px solid var(--paper-line);padding:6px 8px;text-align:left;vertical-align:top}
+.paper th{width:90px;font-weight:400;text-align:center;white-space:nowrap}
+.paper .content{border:1px solid var(--paper-line);min-height:260px;padding:8px;white-space:pre-wrap;flex:1;overflow-wrap:anywhere}
+.paper .content.cbox{white-space:normal;display:flex;flex-direction:column;gap:6px}
+.paper .ctext{white-space:pre-wrap;overflow-wrap:anywhere}
+.paper table.mt{width:100%;border-collapse:collapse;font-size:inherit}
+.paper table.mt th,.paper table.mt td{border:1px solid var(--paper-line);padding:2px 6px;width:auto;white-space:normal}
+.paper table.mt th{font-weight:400;text-align:center}
+.paper table.mt td.n{text-align:right;white-space:nowrap}
+.paper .mtotal{margin-top:auto;align-self:flex-end;display:flex;align-items:flex-end;gap:8px;border-bottom:1.5px solid var(--paper-line);padding:2px 4px;min-width:60%;font-weight:700}
+.paper .mtotal .amt{flex:1;text-align:right;font-size:1.15em}
+.paper .mtotal.hand{min-height:34px}
+.lines{display:flex;flex-direction:column;gap:6px}
+.line{display:grid;grid-template-columns:2fr 100px 70px 60px 32px;gap:6px}
+@media (max-width:520px){.line{grid-template-columns:1fr 1fr 1fr}}
+.paper .rules{border:1px solid var(--paper-line);padding:6px 8px;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.paper .from{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;border-top:1px solid var(--paper-line);padding-top:6px}
+.paper .co{align-self:end;text-align:left;font-size:11px;min-width:200px}
+.paper .blank{color:#9aa1ab}
+.paper .tbl-items td{height:26px}
+.copybox{width:100%;min-height:120px;font-size:12px}
+.saved{font-size:12px;color:var(--muted)}
+
+/* 保管と送付 */
+.keep{border-top:1px solid var(--line);padding-top:12px;margin-top:4px;display:flex;flex-direction:column;gap:8px}
+.keep h3{margin:0;font-size:15px}
+.fname{font-size:12px;color:var(--muted);background:var(--bg);border:1px solid var(--line-soft);border-radius:6px;padding:6px 8px;word-break:break-all}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+@media (max-width:520px){.steps{grid-template-columns:1fr}}
+.stp{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:0;font-weight:500}
+.stp small{font-size:11px;font-weight:400;color:var(--muted)}
+.stp.on{border-color:var(--done);color:var(--done);background:transparent;box-shadow:inset 0 0 0 1px var(--done)}
+.stp:disabled{opacity:.45;cursor:not-allowed}
+.stp:not(:disabled):hover{border-color:var(--accent)}
+.note.warn{background:var(--kari-soft)}
+.status.done{background:transparent;border:1px solid var(--done);color:var(--done)}
+.status.old{background:transparent;border:1px solid var(--line);color:var(--muted)}
+.paper .pfax{text-align:left;font-size:12px;margin-top:-4px;padding-left:4px}
+.paper .pver{border:1px solid var(--paper-line);padding:4px 8px;font-size:11px;font-weight:700}
+.pdfmode .blank{visibility:hidden}
+/* 案件マスタ */
+.mlayout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:820px){.mlayout{grid-template-columns:minmax(0,1fr)}}
+.mlist{display:flex;flex-direction:column;gap:2px;max-height:70vh;overflow:auto}
+.mitem{display:block;width:100%;text-align:left;border:1px solid transparent;background:none;border-radius:6px;padding:5px 8px;cursor:pointer;line-height:1.35}
+.mitem:hover{border-color:var(--line)}
+.mitem[aria-current="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.mitem small{display:block;color:var(--muted);font-size:11px}
+.work{border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.mdocs{width:100%;border-collapse:collapse;font-size:12.5px}
+.mdocs td{border-bottom:1px solid var(--line-soft);padding:3px 6px;white-space:nowrap}
+.mdocs tr{cursor:pointer}
+.mdocs tr:hover td{background:var(--bg)}
+.pickbox{margin-bottom:12px}
+
+/* 台帳 */
+.ledger{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.35;background:var(--surface)}
+.ledger th,.ledger td{border-bottom:1px solid var(--line-soft);padding:3px 8px;text-align:left;white-space:nowrap}
+.ledger .status{padding:0 6px;font-size:11px}
+.ledger thead th{font-size:12px;color:var(--muted);font-weight:500;background:var(--surface);position:sticky;top:0}
+.ledger tr.grp td{background:var(--accent-soft);font-weight:700;padding:2px 8px;font-size:12px}
+.ledger tr[data-open]{cursor:pointer}
+.ledger tr[data-open]:hover td{background:var(--bg)}
+.ledger .ok{color:var(--done)}
+.ledger .no{color:var(--kari);font-weight:700}
+.ledger .old td{color:var(--muted)}
+.lbox{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+
+/* 設定 */
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.settings h3{margin:0 0 8px;font-size:15px}
+.settings textarea{min-height:150px;font-size:13px}
+@media (prefers-reduced-motion:no-preference){.bar{transition:filter .12s}.bar:hover{filter:brightness(1.06)}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>発注書アプリ</h1>
+    <span class="sample">最初に表示されるのはサンプルデータです。入力した内容はこのブラウザにだけ保存されます。</span>
+    <span id="login" style="margin-left:auto;display:flex;gap:8px;align-items:center;font-size:12px"></span>
+  </header>
+  <nav class="tabs" role="tablist" id="tabs"></nav>
+  <main id="view"></main>
+</div>
+<div id="editor" class="editor" hidden></div>
+
+<script>
+(function(){
+const APP='hachu';
+const KEY='genba-'+APP+'-v1';
+const TABS=APP==='kotei'?[['kotei','工程表'],['settei','設定']]:[['anken','案件マスタ'],['irai','工事依頼書'],['shizai','資材注文書'],['daicho','台帳'],['settei','設定']];
+document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" data-tab="${k}">${l}</button>`).join('');
+const WD=['日','月','火','水','木','金','土'];
+const pad=n=>String(n).padStart(2,'0');
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9);
+const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const toDay=iso=>{const [y,m,d]=iso.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5};
+const fromDay=n=>{const d=new Date(n*864e5);return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate())};
+const parts=iso=>{const d=new Date(toDay(iso)*864e5);return{y:d.getUTCFullYear(),m:d.getUTCMonth()+1,d:d.getUTCDate(),w:d.getUTCDay()}};
+const jpShort=iso=>{if(!iso)return'';const p=parts(iso);return p.m+'月'+p.d+'日('+WD[p.w]+')'};
+const jpLong=iso=>{if(!iso)return'';const p=parts(iso);return p.y+'年'+p.m+'月'+p.d+'日'};
+const mondayOf=iso=>{const n=toDay(iso);const w=parts(iso).w;return fromDay(n-((w+6)%7))};
+
+const DEFAULT_RULES=['指定パーキング以外の駐車場には一切、車を駐車しないよう徹底してください。','貼紙・置紙しての駐車も禁止です。','現場（バルコニー・共用部含む）における喫煙は厳禁です。'];
+
+function seed(){
+  const start=mondayOf(todayISO());
+  const D=k=>fromDay(toDay(start)+k);
+  const t=(s,e,label,status)=>({id:uid(),start:D(s),end:D(e),label,status,irai:null});
+  return{
+    company:{name:'',address:'',tel:'',fax:'',tantou:'',mobile:''},
+    lists:{
+      vendors:['サンプル設備','サンプル電気','サンプル工務店','サンプル内装','サンプル塗装','サンプルクリーン'],
+      trades:['仮設工事','解体工事','設備工事','電気工事','ガス工事','大工工事','設備機器工事','塗装工事','内装仕上工事','雑工事','左官工事','クリーニング','資材納品予定日','色柄決め締切日'],
+      keys:['キーボックス','オートロック','水道メーター','PS','ガスメーター'],
+      places:['倉庫へお願いします。','下記の場所へお願いします。','現場へ直接お願いします。'],
+      rules:DEFAULT_RULES.slice()
+    },
+    projects:[{
+      id:uid(),name:'サンプル荘（101）（201）',address:'名古屋市〇〇区〇〇町1丁目2-3',start,weeks:5,
+      notes:'※工事は進捗状況により随時変更となります。',
+      cautions:'敷地内禁煙\n工事時間 8:30〜17:30\n日曜日・祝日は工事禁止',
+      rooms:[
+        {id:uid(),name:'101号室',rows:[
+          {id:uid(),trade:'設備工事',vendor:'サンプル設備',tasks:[t(2,2,'化粧台外し','確定'),t(5,5,'洗面台復旧','仮')]},
+          {id:uid(),trade:'大工工事',vendor:'サンプル工務店',tasks:[t(2,4,'洗面所解体・造作','確定'),t(14,17,'廊下（床・天井）','仮')]},
+          {id:uid(),trade:'内装仕上工事',vendor:'サンプル内装',tasks:[t(7,8,'洗面所クロス・CF','確定'),t(21,23,'廊下（天井・壁・床）','仮')]},
+          {id:uid(),trade:'クリーニング',vendor:'サンプルクリーン',tasks:[t(25,25,'','仮')]}
+        ]},
+        {id:uid(),name:'201号室',rows:[
+          {id:uid(),trade:'設備工事',vendor:'サンプル設備',tasks:[t(3,3,'化粧台外し','確定')]},
+          {id:uid(),trade:'大工工事',vendor:'サンプル工務店',tasks:[t(7,10,'洗面所・LDK壁','確定'),t(18,18,'予備日','仮')]},
+          {id:uid(),trade:'内装仕上工事',vendor:'サンプル内装',tasks:[t(14,16,'洗面所クロス・CF / LDK壁','仮')]}
+        ]}
+      ]
+    }],
+    irai:[],shizai:[],seq:{irai:0,shizai:0}
+  };
+}
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
+if(!S||!S.projects)S=seed();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+function norm(d){if(d.no&&String(d.no).startsWith('依')){if(!d.lines)d.lines=[];if(!d.totalMode)d.totalMode='none';if(!d.taxMode)d.taxMode='税抜'}if(!d.st)d.st={pdf:null,fax:null,paper:null};if(!d.ver)d.ver=1;if(d.anken==null)d.anken='';if(d.faxTo==null)d.faxTo='';if(d.status==='送付済'&&!d.st.fax){d.st.pdf=d.st.pdf||d.date;d.st.fax=d.date}return d}
+(S.irai||[]).forEach(norm);(S.shizai||[]).forEach(norm);
+if(!S.master){S.master=[{id:uid(),no:'2026-001',customer:'（例）〇〇不動産',bukken:'サンプル荘',room:'101',address:'名古屋市〇〇区〇〇町1丁目2-3',keyType:(S.lists.keys||[])[0]||'キーボックス',keyNo:'0000',parking:'',memo:'',works:[
+  {id:uid(),name:'洗面所 内装',vendor:'サンプル内装',content:'洗面所 クロス張替・CF張替\n※既存撤去含む'},
+  {id:uid(),name:'エアコン清掃',vendor:'サンプルクリーン',content:'エアコン清掃 15,000円×3台'}]}];save()}
+
+const ui={mid:null,flash:'',daichoAll:false,tab:TABS[0][0],pid:S.projects[0]&&S.projects[0].id,sel:null,iraiId:null,shizaiId:null};
+try{const t=localStorage.getItem(KEY+':tab');if(t&&TABS.some(x=>x[0]===t))ui.tab=t}catch(e){}
+const proj=()=>S.projects.find(p=>p.id===ui.pid)||S.projects[0];
+const view=document.getElementById('view');
+const editor=document.getElementById('editor');
+
+function setTab(t){ui.tab=t;try{localStorage.setItem(KEY+':tab',t)}catch(e){}if(t!=='kotei'){ui.sel=null;editor.hidden=true}render()}
+document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)setTab(b.dataset.tab)});
+
+function render(){
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===ui.tab));
+  if(ui.tab==='kotei')renderKotei();
+  else if(ui.tab==='irai')renderIrai();
+  else if(ui.tab==='shizai')renderShizai();
+  else if(ui.tab==='daicho')renderDaicho();
+  else if(ui.tab==='anken')renderMaster();
+  else renderSettei();
+}
+
+/* ---------- 工程表 ---------- */
+function renderKotei(){
+  const p=proj();
+  const opts=S.projects.map(x=>`<option value="${x.id}" ${x.id===p.id?'selected':''}>${esc(x.name||'（物件名未入力）')}</option>`).join('');
+  view.innerHTML=`
+  <div class="toolbar">
+    <label class="field"><span>工程表を選ぶ</span><select id="k-pick">${opts}</select></label>
+    <button class="btn" data-act="newproj">＋ 新しい工程表</button>
+    <label class="field" style="flex:1 1 200px"><span>物件名</span><input id="k-name" value="${esc(p.name)}"></label>
+    <label class="field" style="flex:1 1 220px"><span>現場住所</span><input id="k-addr" value="${esc(p.address)}"></label>
+    <label class="field"><span>開始日（月曜に合わせます）</span><input type="date" id="k-start" value="${p.start}"></label>
+    <label class="field"><span>期間</span><select id="k-weeks">${[4,5,6,7,8].map(w=>`<option value="${w}" ${w==p.weeks?'selected':''}>${w}週間</option>`).join('')}</select></label>
+  </div>
+  <div class="ktitle"><h2 id="k-title"></h2><span class="hint">空いているマスを押すと作業を追加、バーを押すと編集できます。</span></div>
+  <div class="legend"><span><i class="chip kari"></i>仮</span><span><i class="chip kakutei"></i>確定</span><span><i class="chip done"></i>発注書アプリへ渡し済み</span></div>
+  <div class="gridbox" id="gridbox"></div>
+  <div class="toolbar" style="margin-top:10px"><button class="btn" data-act="addroom">＋ 部屋（区画）を追加</button><button class="btn danger" data-act="delproj">この工程表を削除</button></div>
+  <div class="kfoot">
+    <label class="field"><span>★注意事項（1行に1つ）</span><textarea id="k-caut" rows="4">${esc(p.cautions)}</textarea></label>
+    <label class="field"><span>備考</span><textarea id="k-notes" rows="4">${esc(p.notes)}</textarea></label>
+  </div>`;
+  renderGrid();
+  const on=(id,ev,fn)=>document.getElementById(id).addEventListener(ev,fn);
+  on('k-pick','change',e=>{ui.pid=e.target.value;ui.sel=null;editor.hidden=true;renderKotei()});
+  on('k-name','input',e=>{p.name=e.target.value;save();renderTitle()});
+  on('k-addr','input',e=>{p.address=e.target.value;save()});
+  on('k-start','change',e=>{if(e.target.value){p.start=mondayOf(e.target.value);e.target.value=p.start;save();renderGrid()}});
+  on('k-weeks','change',e=>{p.weeks=Number(e.target.value);save();renderGrid()});
+  on('k-caut','input',e=>{p.cautions=e.target.value;save()});
+  on('k-notes','input',e=>{p.notes=e.target.value;save()});
+}
+function renderTitle(){
+  const p=proj();const el=document.getElementById('k-title');if(!el)return;
+  const anyKari=p.rooms.some(r=>r.rows.some(w=>w.tasks.some(t=>t.status==='仮')));
+  el.innerHTML=`${esc(p.name||'（物件名未入力）')}　工程表${anyKari?'<span class="kari-flag">（仮）</span>':''}`;
+}
+function lanes(tasks,s0,days){
+  const vis=tasks.map(t=>{let a=toDay(t.start)-s0,b=toDay(t.end)-s0;if(b<a)[a,b]=[b,a];return{t,a,b}}).filter(x=>x.b>=0&&x.a<days).map(x=>({...x,a:Math.max(0,x.a),b:Math.min(days-1,x.b)})).sort((x,y)=>x.a-y.a);
+  const L=[];vis.forEach(x=>{let i=L.findIndex(l=>l.end<x.a);if(i<0){L.push({end:-1,items:[]});i=L.length-1}L[i].items.push(x);L[i].end=x.b});
+  if(!L.length)L.push({end:-1,items:[]});return L;
+}
+function renderGrid(){
+  renderTitle();
+  const p=proj();const s0=toDay(p.start);const days=p.weeks*7;const today=toDay(todayISO());
+  const dcls=i=>{const w=(i%7+1)%7;return 'd'+(w===6?' sat':w===0?' sun':'')+(s0+i===today?' today':'')};
+  // month header
+  let mh='',i=0;while(i<days){const m=parts(fromDay(s0+i)).m;let j=i;while(j<days&&parts(fromDay(s0+j)).m===m)j++;mh+=`<th colspan="${j-i}" style="text-align:left;padding-left:6px;white-space:nowrap">${j-i>=2?m+'月':''}</th>`;i=j}
+  let dh='',wh='';for(let k=0;k<days;k++){const pp=parts(fromDay(s0+k));dh+=`<th class="${dcls(k)}">${pp.d}</th>`;wh+=`<th class="${dcls(k)}">${WD[pp.w]}</th>`}
+  let body='';
+  p.rooms.forEach((room,ri)=>{
+    const rowL=room.rows.map(r=>lanes(r.tasks,s0,days));
+    const total=rowL.reduce((a,l)=>a+l.length,0)+1;
+    let first=true;
+    room.rows.forEach((row,wi)=>{
+      rowL[wi].forEach((lane,li)=>{
+        body+='<tr>';
+        if(first){body+=`<td class="room" rowspan="${total}"><button class="btn" style="padding:2px 4px;font-size:12px;border:0;background:none;font-weight:700" data-act="roomname" data-r="${ri}" title="部屋名を変更">${esc(room.name)}</button></td>`;first=false}
+        if(li===0){body+=`<td class="trade" rowspan="${lane===undefined?1:rowL[wi].length}">${esc(row.trade)}</td><td class="vendor" rowspan="${rowL[wi].length}">${esc(row.vendor||'—')}</td>`}
+        let k=0;const items=lane.items.slice();
+        while(k<days){
+          const it=items.find(x=>x.a===k);
+          if(it){const t=it.t;const sel=ui.sel&&ui.sel.task===t.id;
+            body+=`<td colspan="${it.b-it.a+1}" class="${dcls(k)}"><button class="bar ${t.status==='確定'?'kakutei':'kari'}${t.handed?' done':''}${sel?' sel':''}" data-act="task" data-r="${ri}" data-w="${wi}" data-t="${t.id}" title="${esc((t.label||row.trade)+' '+jpShort(t.start)+'〜'+jpShort(t.end)+' '+t.status)}">${t.handed?'✓ ':''}${esc(t.label||row.trade)}</button></td>`;k=it.b+1}
+          else{body+=`<td class="cell ${dcls(k)}" data-act="add" data-r="${ri}" data-w="${wi}" data-k="${k}"></td>`;k++}
+        }
+        body+='</tr>';
+      });
+    });
+    body+=`<tr class="addrow"><td colspan="2"><select data-act="addrow" data-r="${ri}" aria-label="${esc(room.name)}に工事内容を追加"><option value="">＋ 工事内容を追加</option>${S.lists.trades.map(t=>`<option>${esc(t)}</option>`).join('')}</select></td><td colspan="${days}"></td></tr>`;
+  });
+  document.getElementById('gridbox').innerHTML=`<table class="grid"><thead>
+    <tr><th class="room" rowspan="3">部屋</th><th class="trade" rowspan="3">工事内容</th><th class="vendor" rowspan="3">施工業者</th>${mh}</tr>
+    <tr>${dh}</tr><tr>${wh}</tr></thead><tbody>${body||`<tr><td colspan="${days+3}" style="padding:16px">部屋（区画）を追加して始めてください。</td></tr>`}</tbody></table>`;
+}
+view.addEventListener('click',e=>{
+  if(ui.tab!=='kotei')return;
+  const el=e.target.closest('[data-act]');if(!el)return;
+  const p=proj();const a=el.dataset.act;
+  if(a==='add'){const row=p.rooms[el.dataset.r].rows[el.dataset.w];const d=fromDay(toDay(p.start)+Number(el.dataset.k));const t={id:uid(),start:d,end:d,label:'',status:'仮',irai:null};row.tasks.push(t);save();ui.sel={r:+el.dataset.r,w:+el.dataset.w,task:t.id};renderGrid();openEditor()}
+  else if(a==='task'){ui.sel={r:+el.dataset.r,w:+el.dataset.w,task:el.dataset.t};renderGrid();openEditor()}
+  else if(a==='addroom'){p.rooms.push({id:uid(),name:(p.rooms.length+1)+'01号室',rows:[]});save();renderGrid()}
+  else if(a==='roomname'){const room=p.rooms[el.dataset.r];showRoomEditor(+el.dataset.r)}
+  else if(a==='newproj'){const np={id:uid(),name:'',address:'',start:mondayOf(todayISO()),weeks:4,notes:'※工事は進捗状況により随時変更となります。',cautions:'',rooms:[{id:uid(),name:'全体',rows:['内装仕上工事','設備工事','クリーニング'].map(t=>({id:uid(),trade:t,vendor:'',tasks:[]}))}]};S.projects.push(np);ui.pid=np.id;save();renderKotei()}
+  else if(a==='delproj'){showConfirm('この工程表を削除しますか？ 元に戻せません。',()=>{S.projects=S.projects.filter(x=>x.id!==p.id);if(!S.projects.length)S.projects.push(seed().projects[0]);ui.pid=S.projects[0].id;save();editor.hidden=true;renderKotei()})}
+});
+view.addEventListener('change',e=>{
+  if(ui.tab!=='kotei')return;const el=e.target;if(el.dataset.act==='addrow'&&el.value){proj().rooms[el.dataset.r].rows.push({id:uid(),trade:el.value,vendor:'',tasks:[]});save();renderGrid()}
+});
+function showConfirm(msg,yes){
+  editor.hidden=false;
+  editor.innerHTML=`<h3>確認</h3><p style="margin:0">${esc(msg)}</p><div class="actions"><button class="btn danger" id="c-yes">削除する</button><button class="btn" id="c-no">やめる</button></div>`;
+  document.getElementById('c-yes').onclick=()=>{editor.hidden=true;yes()};
+  document.getElementById('c-no').onclick=()=>{editor.hidden=true};
+}
+function showRoomEditor(ri){
+  const p=proj();const room=p.rooms[ri];editor.hidden=false;
+  editor.innerHTML=`<h3>部屋（区画）<button class="btn" id="e-close">閉じる</button></h3>
+  <label class="field"><span>名前</span><input id="r-name" value="${esc(room.name)}"></label>
+  <div class="actions"><button class="btn danger" id="r-del">この部屋を削除</button></div>`;
+  document.getElementById('e-close').onclick=()=>{editor.hidden=true};
+  document.getElementById('r-name').oninput=e=>{room.name=e.target.value;save();renderGrid()};
+  document.getElementById('r-del').onclick=()=>showConfirm(`「${room.name}」と中の工程を削除しますか？`,()=>{p.rooms.splice(ri,1);save();renderGrid()});
+}
+function openEditor(){
+  const p=proj();const s=ui.sel;if(!s){editor.hidden=true;return}
+  const row=p.rooms[s.r]&&p.rooms[s.r].rows[s.w];const t=row&&row.tasks.find(x=>x.id===s.task);
+  if(!t){editor.hidden=true;return}
+  const room=p.rooms[s.r];
+  editor.hidden=false;
+  editor.innerHTML=`<h3>${esc(room.name)}・作業の編集<button class="btn" id="e-close">閉じる</button></h3>
+  <div class="row2">
+    <label class="field"><span>工事内容</span><select id="e-trade">${S.lists.trades.map(x=>`<option ${x===row.trade?'selected':''}>${esc(x)}</option>`).join('')}${S.lists.trades.includes(row.trade)?'':`<option selected>${esc(row.trade)}</option>`}</select></label>
+    <label class="field"><span>施工業者（この行）</span><input id="e-vendor" list="vendors" value="${esc(row.vendor)}"></label>
+  </div>
+  <datalist id="vendors">${S.lists.vendors.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
+  <label class="field"><span>作業メモ（バーに表示）</span><input id="e-label" value="${esc(t.label)}" placeholder="例：洗面所クロス・CF"></label>
+  <div class="row2">
+    <label class="field"><span>開始日</span><input type="date" id="e-start" value="${t.start}"></label>
+    <label class="field"><span>終了日</span><input type="date" id="e-end" value="${t.end}"></label>
+  </div>
+  <div class="field"><span>状態</span><div class="seg" role="group" aria-label="状態"><button class="k" id="e-kari" aria-pressed="${t.status==='仮'}">仮</button><button class="c" id="e-kak" aria-pressed="${t.status==='確定'}">確定</button></div></div>
+  ${t.handed?`<div class="note">発注書アプリへ渡し済みです。日程を変えた場合は、もう一度渡して依頼書も見直してください。</div>`:''}
+  <div class="actions">
+    <button class="btn primary" id="e-irai" ${t.status==='確定'?'':'disabled'}>発注書アプリへ渡す</button>
+    <button class="btn danger" id="e-del">この作業を削除</button>
+  </div>
+  ${t.status!=='確定'?'<span class="hint">工程を「確定」にすると、発注書アプリへ渡せます。</span>':'<span class="hint">内容をコピーします。発注書アプリの「工程表から取り込む」に貼り付けてください。</span>'}
+  <div><p class="hint" style="margin:0 0 4px"></p><textarea class="copybox" id="e-box" hidden readonly></textarea></div>`;
+  const g=id=>document.getElementById(id);
+  g('e-close').onclick=()=>{ui.sel=null;editor.hidden=true;renderGrid()};
+  g('e-trade').onchange=e=>{row.trade=e.target.value;save();renderGrid()};
+  g('e-vendor').oninput=e=>{row.vendor=e.target.value;save();renderGrid()};
+  g('e-label').oninput=e=>{t.label=e.target.value;save();renderGrid()};
+  g('e-start').onchange=e=>{if(!e.target.value)return;t.start=e.target.value;if(t.end<t.start){t.end=t.start;g('e-end').value=t.end}save();renderGrid()};
+  g('e-end').onchange=e=>{if(!e.target.value)return;t.end=e.target.value;if(t.end<t.start){t.start=t.end;g('e-start').value=t.start}save();renderGrid()};
+  g('e-kari').onclick=()=>{t.status='仮';save();renderGrid();openEditor()};
+  g('e-kak').onclick=()=>{t.status='確定';save();renderGrid();openEditor()};
+  g('e-del').onclick=()=>{row.tasks=row.tasks.filter(x=>x!==t);ui.sel=null;save();editor.hidden=true;renderGrid()};
+  g('e-irai').onclick=()=>{
+    const range=t.start===t.end?jpShort(t.start):jpShort(t.start)+'〜'+jpShort(t.end);
+    const txt=['【工程表から発注書へ】','宛先：'+(row.vendor||''),'物件名：'+p.name,'号室：'+room.name.replace(/号室$/,''),'住所：'+p.address,'施工日時：'+range,'施工内容：'+row.trade+(t.label?' / '+t.label:'')].join('\n');
+    t.handed=true;save();renderGrid();
+    const box=g('e-box');copyText(txt,box);
+  };
+}
+
+/* ---------- 共通：帳票 ---------- */
+function nextNo(kind){S.seq[kind]=(S.seq[kind]||0)+1;const y=todayISO().slice(0,4);return (kind==='irai'?'依':'資')+'-'+y+'-'+String(S.seq[kind]).padStart(4,'0')}
+function newIrai(pre){
+  const d=Object.assign({id:uid(),no:nextNo('irai'),kind:'工事',to:'',honor:'御中',date:todayISO(),bukken:'',room:'',address:'',keyType:S.lists.keys[0]||'',keyNo:'',datetime:'',content:'',lines:[],totalMode:'none',taxMode:'税抜',parking:'',rules:S.lists.rules.slice(),status:'下書き',from:null},pre||{});norm(d);
+  S.irai.unshift(d);save();return d;
+}
+function newShizai(){
+  const d={id:uid(),no:nextNo('shizai'),to:'',honor:'御中',date:todayISO(),items:[{name:'',qty:'',due:'',note:''}],place:S.lists.places[0]||'',placeNote:'',remarks:'',status:'下書き'};norm(d);
+  S.shizai.unshift(d);save();return d;
+}
+function coBlock(){
+  const c=S.company;
+  const ph=(v,l)=>v?esc(v):`<span class="blank">${l}</span>`;
+  return{name:ph(c.name,'（会社名は設定で入力）'),address:ph(c.address,'（住所）'),tel:ph(c.tel,'（TEL）'),fax:ph(c.fax,'（FAX）'),tantou:ph(c.tantou,'（担当）'),mobile:c.mobile?'（'+esc(c.mobile)+'）':''};
+}
+function copyText(txt,box){
+  const done=()=>{box.value=txt;box.hidden=false;box.previousElementSibling&&(box.previousElementSibling.textContent='コピーしました。LINEやメールに貼り付けてください。')};
+  try{navigator.clipboard.writeText(txt).then(done,()=>{box.value=txt;box.hidden=false;box.select();box.previousElementSibling.textContent='自動でコピーできませんでした。下の文面を選択してコピーしてください。'})}catch(e){box.value=txt;box.hidden=false;box.select()}
+}
+
+/* ---------- 保管と送付（共通） ---------- */
+const DL={save:async({filename,data})=>{const u=URL.createObjectURL(data);const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),10000);return{status:'saved'}}};
+/* ===== Googleログイン＋ドライブ保存 =====
+   写真報告アプリ・物件カルテと同じOAuthクライアントIDを下に貼り付けます（「設定」タブからも入れられます） */
+const DEFAULT_CLIENT_ID='';
+const APP_FOLDER='発注書アプリ';
+const GKEY=KEY+':google';
+function gCfg(){try{return JSON.parse(localStorage.getItem(GKEY)||'{}')||{}}catch(e){return{}}}
+function setGCfg(c){try{localStorage.setItem(GKEY,JSON.stringify(c))}catch(e){}}
+const clientId=()=>String(gCfg().clientId||DEFAULT_CLIENT_ID||'').trim();
+function gReady(){return !!clientId()}
+const G={token:null,exp:0,email:'',tc:null,tcId:'',pending:null};
+const signedIn=()=>!!(G.token&&Date.now()<G.exp);
+function initTC(){
+  if(G.tc&&G.tcId===clientId())return G.tc;
+  if(!(window.google&&google.accounts&&google.accounts.oauth2))throw{message:'Googleのログイン部品を読み込めませんでした。少し待ってからもう一度押してください'};
+  G.tcId=clientId();
+  G.tc=google.accounts.oauth2.initTokenClient({client_id:G.tcId,scope:'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email',
+    callback:r=>{const pd=G.pending;G.pending=null;if(!pd)return;if(r.error){pd.rej({message:'ログインできませんでした（'+r.error+'）'});return}
+      G.token=r.access_token;G.exp=Date.now()+(Number(r.expires_in||3600)-60)*1000;pd.res(G.token);fetchEmail()},
+    error_callback:e=>{const pd=G.pending;G.pending=null;pd&&pd.rej({message:e&&e.type==='popup_closed'?'ログインがキャンセルされました':'ログイン画面を開けませんでした（ポップアップを許可してください）'})}});
+  return G.tc;
+}
+function getToken(){
+  if(signedIn())return Promise.resolve(G.token);
+  return new Promise((res,rej)=>{try{const tc=initTC();G.pending={res,rej};tc.requestAccessToken({prompt:G.email?'':'select_account'})}catch(e){rej(e)}});
+}
+async function fetchEmail(){try{const r=await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+G.token}});const j=await r.json();G.email=j.email||''}catch(e){}paintLogin()}
+function signOut(){try{if(G.token&&window.google&&google.accounts)google.accounts.oauth2.revoke(G.token,()=>{})}catch(e){}G.token=null;G.exp=0;G.email='';paintLogin();render()}
+function paintLogin(){
+  const el=document.getElementById('login');if(!el)return;
+  if(!gReady()){el.innerHTML='<span class="hint">Googleドライブ保存は未設定（設定タブ）</span>';return}
+  if(signedIn()){el.innerHTML=`<span>${esc(G.email||'Googleアカウント')} でログイン中</span><button class="btn" id="g-out">ログアウト</button>`;document.getElementById('g-out').onclick=signOut}
+  else{el.innerHTML='<button class="btn primary" id="g-in">Googleでログイン</button>';document.getElementById('g-in').onclick=()=>getToken().then(()=>{paintLogin();render()},e=>{el.insertAdjacentHTML('beforeend','<span class="hint" style="color:var(--danger)">'+esc(e.message||'ログインできませんでした')+'</span>')})}
+}
+async function gapi(path,opt){
+  opt=opt||{};const t=await getToken();
+  const r=await fetch(path.startsWith('http')?path:'https://www.googleapis.com/drive/v3/'+path,Object.assign({},opt,{headers:Object.assign({Authorization:'Bearer '+t},opt.headers||{})}));
+  if(r.status===401){G.token=null;paintLogin();throw{message:'ログインの有効期限が切れました。もう一度押してください'}}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw{message:(j.error&&j.error.message)||('Googleドライブのエラー（'+r.status+'）')};
+  return j;
+}
+const qEsc=x=>String(x).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+async function findOrMakeFolder(name,parent){
+  const q=`name='${qEsc(name)}' and mimeType='application/vnd.google-apps.folder' and '${parent}' in parents and trashed=false`;
+  const j=await gapi('files?q='+encodeURIComponent(q)+'&fields=files(id,webViewLink)&spaces=drive');
+  if(j.files&&j.files.length)return j.files[0];
+  return gapi('files?fields=id,webViewLink',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mimeType:'application/vnd.google-apps.folder',parents:[parent]})});
+}
+async function driveSave(folderName,fileName,blob){
+  const root=await findOrMakeFolder(APP_FOLDER,'root');
+  const folder=await findOrMakeFolder(folderName,root.id);
+  const q=`name='${qEsc(fileName)}' and '${folder.id}' in parents and trashed=false`;
+  const ex=await gapi('files?q='+encodeURIComponent(q)+'&fields=files(id)');
+  for(const f of (ex.files||[]))await gapi('files/'+f.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:true})});
+  const fd=new FormData();
+  fd.append('metadata',new Blob([JSON.stringify({name:fileName,parents:[folder.id],mimeType:'application/pdf'})],{type:'application/json'}));
+  fd.append('file',blob,fileName);
+  const f=await gapi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink',{method:'POST',body:fd});
+  return{url:f.webViewLink,folderUrl:folder.webViewLink};
+}
+const isHttps=u=>typeof u==='string'&&/^https:\/\//.test(u);
+const stamp=()=>{const d=new Date();return todayISO()+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
+const stShort=s=>{if(!s)return'';const [a,b]=s.split(' ');const p=parts(a);return p.m+'/'+p.d+(b?' '+b:'')};
+const safe=s=>String(s||'').replace(/[\\/:*?"<>|\r\n\t]+/g,'').replace(/\s+/g,' ').trim();
+function stLabel(d){if(d.replacedBy)return'差替済（旧版）';if(d.st.pdf)return'PDF保存済';return'下書き'}
+function stCls(d){return d.replacedBy?'old':d.st.pdf?'done':''}
+function docTitle(d,kind){return kind==='irai'?d.kind+'依頼書':'資材注文書'}
+function ankenOf(d,kind){return d.anken||(kind==='irai'?[d.bukken,d.room&&d.room+'号室'].filter(Boolean).join(' '):'')}
+function verText(d){return d.ver>1?'第'+d.ver+'版':''}
+function fileName(d,kind){return [String(d.date||'').replace(/-/g,''),docTitle(d,kind),safe(d.to)||'宛先未入力',d.no+(d.ver>1?'_第'+d.ver+'版':'')].join('_')+'.pdf'}
+function fnameText(d,kind){return '保存先：'+APP_FOLDER+' ／ '+(safe(ankenOf(d,kind))||'（案件未入力）')+' ／ '+fileName(d,kind)}
+function keepPanel(d,kind){
+  const locked=!!d.st.pdf;
+  const ankens=[...new Set([...S.irai,...S.shizai].map(x=>x.anken).filter(Boolean))];
+  const step=(k,l)=>`<button class="stp ${d.st[k]?'on':''}" data-st="${k}" ${(k!=='pdf'&&!d.st.pdf)||d.replacedBy&&k==='pdf'?'disabled':''}>${d.st[k]?'✓ ':''}${l}<small>${d.st[k]?stShort(d.st[k]):k==='pdf'?'A4・白黒':'押すと記録'}</small></button>`;
+  return `<div class="keep">
+    <h3>保管と送付</h3>
+    ${d.replacedBy?`<div class="note warn">この書類は新しい版に差し替え済みです。送付は新しい版で行ってください。 <button class="btn" data-keep="gonew">新しい版を開く</button></div>`:''}
+    <div class="g2">
+      <label class="field"><span>案件（ドライブのフォルダ名）</span><input data-k="anken" list="ankens" value="${esc(d.anken)}" placeholder="${esc(ankenOf(d,kind)||'例：サンプル荘 101号室')}"></label>
+      <label class="field"><span>宛先FAX番号</span><input data-k="faxTo" value="${esc(d.faxTo)}" placeholder="例：052-000-0000"></label>
+    </div>
+    <datalist id="ankens">${ankens.map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
+    <div class="fname" id="k-fname">${esc(fnameText(d,kind))}</div>
+    <div class="steps" style="grid-template-columns:1fr">${step('pdf',gReady()?'PDFをGoogleドライブに保存':'PDFを保存')}</div>
+    <div class="actions" style="align-items:center">${gReady()&&!d.replacedBy?'<button class="btn" data-st="pdf" data-local="1">パソコンに保存</button>':''}${isHttps(d.driveUrl)?`<a class="btn" href="${esc(d.driveUrl)}" target="_blank" rel="noopener">ドライブのPDFを開く</a>`:''}${isHttps(d.folderUrl)?`<a class="btn" href="${esc(d.folderUrl)}" target="_blank" rel="noopener">案件フォルダを開く</a>`:''}</div>
+    <p class="hint" id="k-msg" style="margin:0">${ui.flash?esc(ui.flash):locked?'':(gReady()?'保存すると、ログイン中のGoogleアカウントのマイドライブ「'+APP_FOLDER+'」の案件フォルダにPDFが入り、内容が固定されます。':'PDFを保存すると内容が固定されます。')}</p>
+    ${locked&&!d.replacedBy?`<div class="actions"><button class="btn" data-keep="rev">内容を変える（第${d.ver+1}版を作る）</button><button class="btn" data-keep="unlock">固定を解除する</button></div>`:''}
+  </div>`;
+}
+function lockForm(d,formId){
+  if(!d.st.pdf)return;
+  document.querySelectorAll('#'+formId+' [data-k]:not([data-k="faxTo"]):not([data-k="anken"]), #'+formId+' [data-f], #'+formId+' [data-del], #'+formId+' [data-lf], #'+formId+' [data-ldel], #s-add, #i-ladd').forEach(el=>el.disabled=true);
+}
+async function makePdf(el){
+  if(!window.html2canvas||!window.jspdf)throw{code:'lib',message:'PDF部品を読み込めませんでした'};
+  try{await document.fonts.ready}catch(e){}
+  const canvas=await html2canvas(el,{scale:3,backgroundColor:'#ffffff',onclone:(doc,clone)=>{clone.classList.add('pdfmode');clone.style.boxShadow='none'}});
+  const ctx=canvas.getContext('2d');const img=ctx.getImageData(0,0,canvas.width,canvas.height);const a=img.data;
+  for(let i=0;i<a.length;i+=4){let y=.299*a[i]+.587*a[i+1]+.114*a[i+2];y=y>200?255:y;a[i]=a[i+1]=a[i+2]=y}
+  ctx.putImageData(img,0,0);
+  const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait',compress:true});
+  const W=210,H=297;let w=W,h=canvas.height*W/canvas.width;if(h>H){h=H;w=canvas.width*H/canvas.height}
+  pdf.addImage(canvas.toDataURL('image/jpeg',0.85),'JPEG',(W-w)/2,0,w,h);
+  return pdf.output('blob');
+}
+function bindKeep(d,kind,rerender){
+  const msg=()=>document.getElementById('k-msg');
+  ui.flash='';
+  document.querySelectorAll('[data-st]').forEach(b=>b.onclick=async()=>{
+    const k=b.dataset.st;
+    if(k!=='pdf'){d.st[k]=d.st[k]?null:stamp();if(k==='fax'&&!d.st.fax)d.st.paper=null;save();rerender();return}
+    if(!d.anken)d.anken=ankenOf(d,kind);
+    b.disabled=true;
+    const toDrive=gReady()&&b.dataset.local!=='1';
+    try{
+      if(toDrive&&!signedIn()){msg().textContent='Googleにログインしてください…';await getToken();paintLogin()}
+      msg().textContent='PDFを作っています…';
+      const blob=await makePdf(document.getElementById(kind==='irai'?'i-paper':'s-paper'));
+      if(toDrive){
+        msg().textContent='Googleドライブに保存しています…';
+        const j=await driveSave(safe(d.anken)||'案件未設定',fileName(d,kind),blob);
+        if(!d.st.pdf)d.st.pdf=stamp();d.driveUrl=isHttps(j.url)?j.url:'';d.folderUrl=isHttps(j.folderUrl)?j.folderUrl:'';d.savedBy=G.email||'';save();
+        ui.flash='マイドライブの「'+APP_FOLDER+' ／ '+(safe(d.anken)||'案件未設定')+'」に保存しました。';rerender();
+      }else{
+        await DL.save({filename:fileName(d,kind),data:blob});
+        if(!d.st.pdf)d.st.pdf=stamp();save();
+        ui.flash=gReady()?'パソコンに保存しました。':'パソコンに保存しました。Googleドライブへの保存は「設定」タブで設定できます。';rerender();
+      }
+    }catch(e){
+      b.disabled=false;msg().textContent='保存できませんでした：'+((e&&(e.message||e.code))||'不明なエラー')+'。もう一度押すか、「パソコンに保存」をお使いください。';
+    }
+  });
+  document.querySelectorAll('[data-keep]').forEach(b=>b.onclick=()=>{
+    const a=b.dataset.keep;
+    if(a==='rev'){const nd=JSON.parse(JSON.stringify(d));nd.id=uid();nd.ver=(d.ver||1)+1;nd.prevVer=d.ver||1;nd.st={pdf:null,fax:null,paper:null};nd.driveUrl='';nd.folderUrl='';nd.date=todayISO();delete nd.replacedBy;d.replacedBy=nd.id;S[kind].unshift(nd);save();ui[kind+'Id']=nd.id;ui.flash='第'+nd.ver+'版を作りました。変更点を入力してPDFを保存し、送り直してください。';rerender()}
+    else if(a==='unlock'){const box=b.parentElement;box.innerHTML='<span>保存済みのPDFと中身が食い違う恐れがあります。送付前の修正だけにしてください。</span><button class="btn danger" id="k-unyes">固定を解除</button><button class="btn" id="k-unno">やめる</button>';document.getElementById('k-unno').onclick=rerender;document.getElementById('k-unyes').onclick=()=>{d.st={pdf:null,fax:null,paper:null};save();rerender()}}
+    else if(a==='gonew'){ui[kind+'Id']=d.replacedBy;rerender()}
+  });
+}
+
+/* ---------- 案件マスタ ---------- */
+function masterFolder(m){return [m.no,[m.bukken,m.room&&m.room+'号室'].filter(Boolean).join(' ')].filter(Boolean).join('_')}
+function masterOpts(sel){return `<option value="">（案件を選ばない）</option>`+S.master.map(m=>`<option value="${m.id}" ${m.id===sel?'selected':''}>${esc(masterFolder(m)||'（未入力の案件）')}</option>`).join('')}
+function nextMasterNo(){const y=todayISO().slice(0,4);const n=S.master.map(m=>String(m.no||'')).filter(x=>x.startsWith(y+'-')).map(x=>parseInt(x.slice(5),10)||0);return y+'-'+String((n.length?Math.max(...n):0)+1).padStart(3,'0')}
+function iraiFromMaster(m,w){
+  const pre={masterId:m.id,anken:masterFolder(m),bukken:m.bukken,room:m.room,address:m.address,keyType:m.keyType,keyNo:m.keyNo,parking:m.parking};
+  if(w)Object.assign(pre,{to:w.vendor||'',content:w.content||''});
+  return newIrai(pre);
+}
+function shizaiFromMaster(m){const d=newShizai();if(m){d.masterId=m.id;d.anken=masterFolder(m);d.items[0].note=[m.bukken,m.room].filter(Boolean).join(' ');d.placeNote=''}save();return d}
+function renderMaster(){
+  let m=S.master.find(x=>x.id===ui.mid)||S.master[0];
+  if(m)ui.mid=m.id;
+  const docs=m?[...S.irai.map(d=>({d,k:'irai'})),...S.shizai.map(d=>({d,k:'shizai'}))].filter(x=>x.d.masterId===m.id||(!x.d.masterId&&x.d.anken&&x.d.anken===masterFolder(m))):[];
+  const cnt=mm=>[...S.irai,...S.shizai].filter(d=>d.masterId===mm.id).length;
+  const f=(k,l,ph,extra)=>`<label class="field" ${extra||''}><span>${l}</span><input data-m="${k}" value="${esc(m[k])}" placeholder="${ph||''}"></label>`;
+  view.innerHTML=`<div class="mlayout">
+    <div class="panel">
+      <div class="actions" style="margin-bottom:8px"><button class="btn primary" id="m-new">＋ 新しい案件</button></div>
+      <div class="mlist">${S.master.map(x=>`<button class="mitem" data-mid="${x.id}" aria-current="${m&&x.id===m.id}">📁 ${esc(masterFolder(x)||'（未入力の案件）')}<small>${esc(x.customer||'')}${x.customer?'・':''}工事${x.works.length}件・書類${cnt(x)}件</small></button>`).join('')||'<p class="hint">案件がありません。</p>'}</div>
+    </div>
+    ${m?`<div class="panel form" id="m-form">
+      <div class="fname">フォルダ名：発注書 ／ <b id="m-folder">${esc(masterFolder(m)||'（案件番号と物件名を入力）')}</b>　<span class="hint">Googleドライブの案件フォルダにこの名前を使ってください</span></div>
+      <h3 style="margin:4px 0 0;font-size:15px">物件情報</h3>
+      <div class="g3">${f('no','案件番号','2026-001')}${f('customer','顧客名（元請・オーナー）')}<span></span></div>
+      <div class="g3">${f('bukken','物件名')}${f('room','号室')}<span></span></div>
+      ${f('address','住所')}
+      <div class="g2">
+        <label class="field"><span>鍵保管場所</span><select data-m="keyType">${S.lists.keys.map(k=>`<option ${k===m.keyType?'selected':''}>${esc(k)}</option>`).join('')}</select></label>
+        ${f('keyNo','番号・補足','例：0937')}
+      </div>
+      ${f('parking','指定パーキング','例：〇〇コインパーキング')}
+      <label class="field"><span>メモ（発注書には出ません）</span><textarea data-m="memo" rows="2">${esc(m.memo)}</textarea></label>
+      <h3 style="margin:8px 0 0;font-size:15px">工事内容</h3>
+      <datalist id="m-vendors">${S.lists.vendors.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
+      ${m.works.map((w,i)=>`<div class="work">
+        <div class="g2"><label class="field"><span>工事名</span><input data-w="${i}" data-wf="name" value="${esc(w.name)}" placeholder="例：洗面所 内装"></label>
+        <label class="field"><span>発注先（業者）</span><input data-w="${i}" data-wf="vendor" list="m-vendors" value="${esc(w.vendor)}"></label></div>
+        <label class="field"><span>施工内容（依頼書にそのまま入ります。金額も書けます）</span><textarea data-w="${i}" data-wf="content" rows="3">${esc(w.content)}</textarea></label>
+        <div class="actions"><button class="btn primary" data-wirai="${i}">この工事で依頼書を作る</button><button class="btn danger" data-wdel="${i}">この工事を削除</button></div>
+      </div>`).join('')}
+      <div class="actions"><button class="btn" id="m-addw">＋ 工事内容を追加</button><button class="btn" id="m-shizai">この案件で資材注文書を作る</button></div>
+      <h3 style="margin:8px 0 0;font-size:15px">この案件の書類</h3>
+      ${docs.length?`<table class="mdocs">${docs.map(x=>`<tr data-open="${x.k}:${x.d.id}"><td>${esc(jpShort(x.d.date))}</td><td>${esc(docTitle(x.d,x.k))}</td><td>${esc(x.d.no)}${x.d.ver>1?' 第'+x.d.ver+'版':''}</td><td>${esc(x.d.to||'—')}</td><td><span class="status ${stCls(x.d)}">${esc(stLabel(x.d))}</span></td></tr>`).join('')}</table>`:'<p class="hint" style="margin:0">まだ書類はありません。</p>'}
+      <p class="hint" style="margin:4px 0 0">ここを書き換えても、作成済みの発注書は変わりません（作った時点の内容で残ります）。</p>
+      <div class="actions" id="m-delbox"><button class="btn danger" id="m-del">この案件を削除</button></div>
+    </div>`:'<div class="panel">「＋ 新しい案件」から登録してください。</div>'}
+  </div>`;
+  const g=id=>document.getElementById(id);
+  view.querySelectorAll('[data-mid]').forEach(b=>b.onclick=()=>{ui.mid=b.dataset.mid;renderMaster()});
+  g('m-new').onclick=()=>{const nm={id:uid(),no:nextMasterNo(),customer:'',bukken:'',room:'',address:'',keyType:S.lists.keys[0]||'',keyNo:'',parking:'',memo:'',works:[{id:uid(),name:'',vendor:'',content:''}]};S.master.unshift(nm);ui.mid=nm.id;save();renderMaster()};
+  if(!m)return;
+  const fo=()=>{const el=g('m-folder');if(el)el.textContent=masterFolder(m)||'（案件番号と物件名を入力）';const it=view.querySelector(`[data-mid="${m.id}"]`);if(it&&it.firstChild)it.firstChild.textContent='📁 '+(masterFolder(m)||'（未入力の案件）')};
+  const upd=e=>{const el=e.target;if(el.dataset.m){m[el.dataset.m]=el.value;fo()}else if(el.dataset.wf){m.works[el.dataset.w][el.dataset.wf]=el.value}else return;save()};
+  g('m-form').addEventListener('input',upd);g('m-form').addEventListener('change',upd);
+  g('m-addw').onclick=()=>{m.works.push({id:uid(),name:'',vendor:'',content:''});save();renderMaster()};
+  view.querySelectorAll('[data-wdel]').forEach(b=>b.onclick=()=>{m.works.splice(+b.dataset.wdel,1);save();renderMaster()});
+  view.querySelectorAll('[data-wirai]').forEach(b=>b.onclick=()=>{const d=iraiFromMaster(m,m.works[+b.dataset.wirai]);ui.iraiId=d.id;setTab('irai')});
+  g('m-shizai').onclick=()=>{const d=shizaiFromMaster(m);ui.shizaiId=d.id;setTab('shizai')};
+  view.querySelectorAll('#m-form [data-open]').forEach(r=>r.onclick=()=>{const [k,id]=r.dataset.open.split(':');ui[k+'Id']=id;setTab(k)});
+  g('m-del').onclick=()=>{g('m-delbox').innerHTML='<span>この案件を削除しますか？（作成済みの書類は残ります）</span><button class="btn danger" id="m-yes">削除する</button><button class="btn" id="m-no">やめる</button>';g('m-no').onclick=renderMaster;g('m-yes').onclick=()=>{S.master=S.master.filter(x=>x!==m);ui.mid=null;save();renderMaster()}};
+}
+function pickPanel(prefix,withWork){
+  return `<div class="panel form pickbox" id="${prefix}-pickbox" hidden>
+    <div class="g2"><label class="field"><span>案件マスタから選ぶ</span><select id="${prefix}-pm">${masterOpts(ui.mid)}</select></label>
+    ${withWork?`<label class="field"><span>工事内容</span><select id="${prefix}-pw"></select></label>`:'<span></span>'}</div>
+    <div class="actions"><button class="btn primary" id="${prefix}-pgo">この内容で作る</button><button class="btn" id="${prefix}-pcancel">やめる</button><span class="hint">選んだ案件の物件情報${withWork?'と工事内容':''}が入ります。</span></div>
+  </div>`;
+}
+function bindPick(prefix,withWork,make){
+  const g=id=>document.getElementById(id);
+  const fillW=()=>{if(!withWork)return;const m=S.master.find(x=>x.id===g(prefix+'-pm').value);g(prefix+'-pw').innerHTML='<option value="">（工事を選ばない）</option>'+(m?m.works.map((w,i)=>`<option value="${i}">${esc(w.name||'（名称未入力）')}${w.vendor?'｜'+esc(w.vendor):''}</option>`).join(''):'');g(prefix+'-pw').disabled=!m};
+  g(prefix+'-new').onclick=()=>{g(prefix+'-pickbox').hidden=false;fillW()};
+  if(withWork)g(prefix+'-pm').onchange=fillW;
+  g(prefix+'-pcancel').onclick=()=>{g(prefix+'-pickbox').hidden=true};
+  g(prefix+'-pgo').onclick=()=>{const m=S.master.find(x=>x.id===g(prefix+'-pm').value);const wi=withWork?g(prefix+'-pw').value:'';make(m,m&&wi!==''?m.works[+wi]:null)};
+}
+
+/* ---------- 台帳 ---------- */
+function renderDaicho(){
+  const all=[...S.irai.map(d=>({d,kind:'irai'})),...S.shizai.map(d=>({d,kind:'shizai'}))];
+  const open=x=>!x.d.replacedBy&&!x.d.st.pdf;
+  const list=all.filter(x=>ui.daichoAll||open(x));
+  const groups={};list.forEach(x=>{const a=ankenOf(x.d,x.kind)||'（案件未入力）';(groups[a]=groups[a]||[]).push(x)});
+  const mark=(v,need)=>v?`<span class="ok">✓ ${esc(stShort(v))}</span>`:need?'<span class="no">未</span>':'—';
+  const rows=Object.keys(groups).sort().map(g=>`<tr class="grp"><td colspan="7">${esc(g)}</td></tr>`+groups[g].sort((a,b)=>(b.d.date||'').localeCompare(a.d.date||'')).map(x=>{const d=x.d;return `<tr data-open="${x.kind}:${d.id}" class="${d.replacedBy?'old':''}"><td>${esc(jpShort(d.date))}</td><td>${esc(docTitle(d,x.kind))}</td><td>${esc(d.no)}${d.ver>1?' 第'+d.ver+'版':''}</td><td>${esc(d.to||'—')}</td><td>${esc(d.faxTo||'—')}</td><td>${mark(d.st.pdf,!d.replacedBy)}</td><td><span class="status ${stCls(d)}">${esc(stLabel(d))}</span></td></tr>`}).join('')).join('');
+  const cnt=()=>all.filter(x=>!x.d.replacedBy&&!x.d.st.pdf).length;
+  view.innerHTML=`
+  <div class="toolbar">
+    <span class="status">PDF未保存 ${cnt()}件</span>
+    <label style="display:flex;gap:6px;align-items:center;margin-left:auto"><input type="checkbox" id="d-all" ${ui.daichoAll?'checked':''}> 保存済み・旧版も表示</label>
+  </div>
+  <p class="hint" style="margin:0 0 8px">案件ごとに、PDFを保存していない発注書を一覧できます。行を押すとその書類を開きます。</p>
+  <div class="lbox"><table class="ledger"><thead><tr><th>日付</th><th>書類</th><th>No.</th><th>宛先</th><th>宛先FAX</th><th>PDF保存</th><th>状態</th></tr></thead><tbody>${rows||'<tr><td colspan="7" style="padding:16px">未完了の書類はありません。</td></tr>'}</tbody></table></div>`;
+  document.getElementById('d-all').onchange=e=>{ui.daichoAll=e.target.checked;renderDaicho()};
+  view.querySelectorAll('[data-open]').forEach(r=>r.onclick=()=>{const [k,id]=r.dataset.open.split(':');ui[k+'Id']=id;setTab(k)});
+}
+
+const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/[,，円¥\s]/g,'').replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)));return isFinite(n)?n:null};
+const yen=n=>Math.round(n).toLocaleString('ja-JP');
+function lineAmt(l){const p=num(l.price),q=num(l.qty);return p!=null&&q!=null?p*q:null}
+function linesOf(d){return (d.lines||[]).filter(l=>String(l.name||'').trim()||num(l.price)!=null)}
+function totalOf(d){return linesOf(d).reduce((a,l)=>a+(lineAmt(l)||0),0)}
+function moneyHtml(d){
+  const ls=linesOf(d);let h='';
+  if(ls.length)h+=`<table class="mt"><tr><th>内容</th><th style="width:80px">単価</th><th style="width:60px">数量</th><th style="width:90px">金額</th></tr>${ls.map(l=>{const a=lineAmt(l);return `<tr><td>${esc(l.name)}</td><td class="n">${num(l.price)!=null?yen(num(l.price))+'円':''}</td><td class="n">${esc(l.qty)}${esc(l.unit||'')}</td><td class="n">${a!=null?yen(a)+'円':''}</td></tr>`}).join('')}</table>`;
+  if(d.totalMode==='auto')h+=`<div class="mtotal"><span>合計金額（${esc(d.taxMode)}）</span><span class="amt">${yen(totalOf(d))} 円</span></div>`;
+  else if(d.totalMode==='blank')h+=`<div class="mtotal hand"><span>合計金額（${esc(d.taxMode)}）</span><span class="amt">円</span></div>`;
+  return h;
+}
+function moneyText(d){
+  const ls=linesOf(d);const out=ls.map(l=>{const a=lineAmt(l);return `・${l.name}　${num(l.price)!=null?yen(num(l.price))+'円':''}×${l.qty}${l.unit||''}${a!=null?'＝'+yen(a)+'円':''}`});
+  if(d.totalMode==='auto')out.push(`合計金額（${d.taxMode}）：${yen(totalOf(d))}円`);
+  return out;
+}
+
+/* 注意事項が多くてもA4 1枚の枠内に収める：施工内容欄を縮め、それでも溢れたら注意事項の文字を小さくする */
+function fitPaper(el){
+  if(!el)return;const r=el.querySelector('.rules'),c=el.querySelector('.content');if(!r||!c)return;
+  r.style.fontSize='';c.style.minHeight='';c.style.fontSize='';c.style.lineHeight='';
+  const H=792;let fs=11,cf=12,mh=260,g=0;
+  while(el.offsetHeight>H+1&&g++<60){
+    if(mh>110){mh-=25;c.style.minHeight=mh+'px'}
+    else if(fs>9){fs-=0.5;r.style.fontSize=fs+'px'}
+    else if(cf>8){cf-=0.5;c.style.fontSize=cf+'px';c.style.lineHeight='1.35'}
+    else if(fs>7){fs-=0.5;r.style.fontSize=fs+'px'}
+    else break;
+  }
+}
+
+/* ---------- 工事依頼書 ---------- */
+function renderIrai(){
+  let d=S.irai.find(x=>x.id===ui.iraiId)||S.irai[0];
+  if(!d){d=newIrai({to:'サンプル内装',bukken:'サンプル荘',room:'101',address:'名古屋市〇〇区〇〇町1丁目2-3',keyNo:'0000',datetime:'12月14日(月)〜12月15日(火) 9:00〜',content:'洗面所 クロス張替・CF張替\n※既存撤去含む'})}
+  ui.iraiId=d.id;
+  const list=S.irai.map(x=>`<option value="${x.id}" ${x.id===d.id?'selected':''}>${esc(x.no)}｜${esc(x.to||'宛先未入力')}｜${esc(x.bukken||'')}</option>`).join('');
+  view.innerHTML=`
+  <div class="doclist">
+    <label class="field" style="flex:1 1 280px"><span>作成済みの依頼書</span><select id="i-pick">${list}</select></label>
+    <button class="btn" id="i-new">＋ 新しい依頼書</button>
+    <button class="btn" id="i-imp">工程表から取り込む</button>
+    <span class="status ${stCls(d)}">${esc(stLabel(d))}${d.ver>1?'・第'+d.ver+'版':''}</span>
+    ${d.fromKotei?'<span class="hint">工程表から取り込み</span>':d.masterId?'<span class="hint">案件マスタから作成</span>':'<span class="hint">単独で作成</span>'}
+  </div>
+  ${pickPanel('i',true)}
+  <div class="panel form" id="i-impbox" hidden style="margin-bottom:12px">
+    <label class="field"><span>工程表アプリの「発注書アプリへ渡す」でコピーした内容を貼り付けてください</span><textarea id="i-imptext" rows="7" placeholder="【工程表から発注書へ】&#10;宛先：…"></textarea></label>
+    <div class="actions"><button class="btn primary" id="i-impgo">取り込んで新しい依頼書を作る</button><button class="btn" id="i-impcancel">やめる</button><span class="hint" id="i-impmsg"></span></div>
+  </div>
+  <div class="doclayout">
+    <div class="panel form" id="i-form">
+      <div class="g2">
+        <label class="field"><span>書類の種類</span><select data-k="kind"><option ${d.kind==='工事'?'selected':''}>工事</option><option ${d.kind==='見積'?'selected':''}>見積</option></select></label>
+        <label class="field"><span>日付</span><input type="date" data-k="date" value="${d.date}"></label>
+      </div>
+      <div class="g3">
+        <label class="field"><span>宛先（業者名）</span><input data-k="to" list="i-vendors" value="${esc(d.to)}"></label>
+        <label class="field"><span>敬称</span><select data-k="honor"><option ${d.honor==='御中'?'selected':''}>御中</option><option ${d.honor==='様'?'selected':''}>様</option></select></label>
+        <span></span>
+      </div>
+      <datalist id="i-vendors">${S.lists.vendors.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
+      <div class="g3">
+        <label class="field"><span>物件名</span><input data-k="bukken" value="${esc(d.bukken)}"></label>
+        <label class="field"><span>号室</span><input data-k="room" value="${esc(d.room)}"></label>
+        <span></span>
+      </div>
+      <label class="field"><span>住所</span><input data-k="address" value="${esc(d.address)}"></label>
+      <div class="g2">
+        <label class="field"><span>鍵保管場所</span><select data-k="keyType">${S.lists.keys.map(k=>`<option ${k===d.keyType?'selected':''}>${esc(k)}</option>`).join('')}</select></label>
+        <label class="field"><span>番号・補足</span><input data-k="keyNo" value="${esc(d.keyNo)}" placeholder="例：0937"></label>
+      </div>
+      <label class="field"><span>施工日時</span><input data-k="datetime" value="${esc(d.datetime)}" placeholder="例：12月14日(月) 9:00〜"></label>
+      <label class="field"><span>施工内容（金額もここに書けます。例：エアコン清掃 15,000円×3台）</span><textarea data-k="content" rows="8">${esc(d.content)}</textarea></label>
+      <div class="field"><span>金額の明細（任意・単価×数量で表にします）</span>
+        <div class="lines">${d.lines.map((l,i)=>`<div class="line">
+          <input data-li="${i}" data-lf="name" value="${esc(l.name)}" placeholder="内容（例：エアコン清掃）" aria-label="内容">
+          <input data-li="${i}" data-lf="price" value="${esc(l.price)}" placeholder="単価（円）" inputmode="numeric" aria-label="単価">
+          <input data-li="${i}" data-lf="qty" value="${esc(l.qty)}" placeholder="数量" inputmode="decimal" aria-label="数量">
+          <input data-li="${i}" data-lf="unit" value="${esc(l.unit)}" placeholder="単位" aria-label="単位">
+          <button class="btn" data-ldel="${i}" aria-label="この行を削除">×</button></div>`).join('')}</div>
+        <div><button class="btn" id="i-ladd" style="margin-top:6px">＋ 明細を追加</button></div>
+      </div>
+      <div class="g2">
+        <label class="field"><span>合計金額の欄</span><select data-k="totalMode"><option value="none" ${d.totalMode==='none'?'selected':''}>表示しない</option><option value="auto" ${d.totalMode==='auto'?'selected':''}>明細から自動で計算</option><option value="blank" ${d.totalMode==='blank'?'selected':''}>空欄にする（手書き用）</option></select></label>
+        <label class="field"><span>金額の表記</span><select data-k="taxMode"><option ${d.taxMode==='税抜'?'selected':''}>税抜</option><option ${d.taxMode==='税込'?'selected':''}>税込</option></select></label>
+      </div>
+      <label class="field"><span>指定パーキング</span><input data-k="parking" value="${esc(d.parking)}" placeholder="例：〇〇コインパーキング"></label>
+      <label class="field"><span>注意事項（1行に1つ）</span><textarea data-k="rules" rows="3">${esc(d.rules.join('\n'))}</textarea></label>
+      <div class="actions">
+        <button class="btn primary" id="i-copy">LINE・メール用の文面をコピー</button>
+        <button class="btn danger" id="i-del">削除</button>
+      </div>
+      <div><p class="hint" style="margin:0 0 4px">入力内容は自動で保存されます。</p><textarea class="copybox" id="i-box" hidden readonly></textarea></div>
+      ${keepPanel(d,'irai')}
+    </div>
+    <div class="paperbox"><div class="paper" id="i-paper"></div></div>
+  </div>`;
+  paintIrai(d);
+  document.getElementById('i-pick').onchange=e=>{ui.iraiId=e.target.value;renderIrai()};
+  bindPick('i',true,(m,w)=>{ui.iraiId=(m?iraiFromMaster(m,w):newIrai()).id;renderIrai()});
+  document.getElementById('i-imp').onclick=()=>{const b=document.getElementById('i-impbox');b.hidden=false;document.getElementById('i-imptext').focus()};
+  document.getElementById('i-impcancel').onclick=()=>{document.getElementById('i-impbox').hidden=true};
+  document.getElementById('i-impgo').onclick=()=>{
+    const txt=document.getElementById('i-imptext').value;const m={};
+    txt.split(/\r?\n/).forEach(l=>{const i=l.indexOf('：');if(i>0)m[l.slice(0,i).trim()]=l.slice(i+1).trim()});
+    if(!txt.includes('工程表から発注書へ')||!m['物件名']&&!m['施工内容']){document.getElementById('i-impmsg').textContent='工程表アプリからコピーした内容が見つかりません。もう一度コピーして貼り付けてください。';return}
+    const nd=newIrai({to:m['宛先']||'',bukken:m['物件名']||'',room:m['号室']||'',address:m['住所']||'',datetime:m['施工日時']||'',content:(m['施工内容']||'').split(' / ').join('\n'),fromKotei:true});
+    ui.iraiId=nd.id;renderIrai();
+  };
+  document.getElementById('i-form').addEventListener('input',e=>{const el=e.target;if(el.dataset.lf){d.lines[el.dataset.li][el.dataset.lf]=el.value;save();paintIrai(d)}});
+  document.getElementById('i-form').addEventListener('click',e=>{const b=e.target.closest('[data-ldel]');if(b){d.lines.splice(+b.dataset.ldel,1);save();renderIrai()}});
+  document.getElementById('i-ladd').onclick=()=>{d.lines.push({name:'',price:'',qty:'1',unit:'式'});if(d.totalMode==='none')d.totalMode='auto';save();renderIrai()};
+  document.getElementById('i-form').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;d[k]=k==='rules'?e.target.value.split('\n'):e.target.value;save();paintIrai(d)});
+  document.getElementById('i-form').addEventListener('change',e=>{const k=e.target.dataset.k;if(!k)return;d[k]=k==='rules'?e.target.value.split('\n'):e.target.value;save();paintIrai(d)});
+  document.getElementById('i-copy').onclick=()=>copyText(iraiText(d),document.getElementById('i-box'));
+  bindKeep(d,'irai',renderIrai);lockForm(d,'i-form');
+  document.getElementById('i-del').onclick=()=>{
+    const box=document.getElementById('i-box');box.hidden=true;
+    const a=document.querySelector('#i-form .actions');a.innerHTML=`<span>この依頼書を削除しますか？</span><button class="btn danger" id="i-yes">削除する</button><button class="btn" id="i-no">やめる</button>`;
+    document.getElementById('i-no').onclick=()=>renderIrai();
+    document.getElementById('i-yes').onclick=()=>{S.irai=S.irai.filter(x=>x!==d);ui.iraiId=null;save();renderIrai()};
+  };
+}
+function paintIrai(d){
+  const c=coBlock();
+  const v=(x,l)=>x?esc(x):`<span class="blank">${l}</span>`;
+  const rules=d.rules.filter(r=>r.trim());
+  const fn=document.getElementById('k-fname');if(fn)fn.textContent=fnameText(d,'irai');
+  document.getElementById('i-paper').innerHTML=`
+    <h4>${esc(d.kind)}　依頼書</h4>
+    <div class="pdate">${jpLong(d.date)}　No. ${esc(d.no)}${d.ver>1?'（'+verText(d)+'）':''}</div>
+    <div class="pto"><span>${v(d.to,'（宛先）')}</span><span>${esc(d.honor)}</span></div>
+    ${d.faxTo?`<div class="pfax">FAX ${esc(d.faxTo)}</div>`:''}
+    ${d.ver>1?`<div class="pver">【変更】第${d.prevVer||d.ver-1}版（同じNo.）の内容を本書に差し替えます。旧版は破棄してください。</div>`:''}
+    <table>
+      <tr><th>物件名</th><td>${v(d.bukken,'')}</td><td style="width:90px;white-space:nowrap">${v(d.room,'')} 号室</td></tr>
+      <tr><th>住所</th><td colspan="2">${v(d.address,'')}</td></tr>
+      <tr><th>鍵保管場所</th><td colspan="2">${esc(d.keyType)}${d.keyNo?'（'+esc(d.keyNo)+'）':''}</td></tr>
+      <tr><th>施工日時</th><td colspan="2">${v(d.datetime,'')}</td></tr>
+    </table>
+    <div class="content cbox"><div class="ctext">＜施工内容＞\n${esc(d.content)}</div>${moneyHtml(d)}</div>
+    <div class="rules">指定パーキング　【 ${esc(d.parking)} 】${rules.map(r=>'<br>'+esc(r)).join('')}</div>
+    <div class="from"><span>${c.name}</span><span>TEL ${c.tel}</span><span>FAX ${c.fax}</span><span>担当 ${c.tantou}${c.mobile}</span></div>`;
+  fitPaper(document.getElementById('i-paper'));
+}
+function iraiText(d){
+  const c=S.company;const rules=d.rules.filter(r=>r.trim());
+  return [`【${d.kind}依頼書】${d.no}${d.ver>1?'（'+verText(d)+'・変更）':''}`,`${d.to} ${d.honor}`,'',`物件名：${d.bukken}${d.room?' '+d.room+'号室':''}`,`住所：${d.address}`,`鍵保管場所：${d.keyType}${d.keyNo?'（'+d.keyNo+'）':''}`,`施工日時：${d.datetime}`,'','＜施工内容＞',d.content,...moneyText(d),'',`指定パーキング：${d.parking||'—'}`,...rules.map(r=>'・'+r),'',[c.name,c.tel&&'TEL '+c.tel,c.tantou&&'担当 '+c.tantou+(c.mobile?'（'+c.mobile+'）':'')].filter(Boolean).join('　'),'','よろしくお願いいたします。'].join('\n');
+}
+
+/* ---------- 資材注文書 ---------- */
+function renderShizai(){
+  let d=S.shizai.find(x=>x.id===ui.shizaiId)||S.shizai[0];
+  if(!d){d=newShizai();Object.assign(d,{to:'サンプル建材',items:[{name:'石膏ボード 9.5mm 3×6',qty:'20枚',due:jpShort(fromDay(toDay(todayISO())+5)),note:'サンプル荘 101'},{name:'CF 1.8mm（品番は別紙）',qty:'1巻',due:jpShort(fromDay(toDay(todayISO())+5)),note:'サンプル荘 101'}]});save()}
+  ui.shizaiId=d.id;
+  const list=S.shizai.map(x=>`<option value="${x.id}" ${x.id===d.id?'selected':''}>${esc(x.no)}｜${esc(x.to||'宛先未入力')}</option>`).join('');
+  view.innerHTML=`
+  <div class="doclist">
+    <label class="field" style="flex:1 1 280px"><span>作成済みの注文書</span><select id="s-pick">${list}</select></label>
+    <button class="btn" id="s-new">＋ 新しい注文書</button>
+    <span class="status ${stCls(d)}">${esc(stLabel(d))}${d.ver>1?'・第'+d.ver+'版':''}</span>
+  </div>
+  ${pickPanel('s',false)}
+  <div class="doclayout">
+    <div class="panel form" id="s-form">
+      <div class="g3">
+        <label class="field"><span>宛先（仕入先）</span><input data-k="to" value="${esc(d.to)}"></label>
+        <label class="field"><span>敬称</span><select data-k="honor"><option ${d.honor==='御中'?'selected':''}>御中</option><option ${d.honor==='様'?'selected':''}>様</option></select></label>
+        <label class="field"><span>日付</span><input type="date" data-k="date" value="${d.date}"></label>
+      </div>
+      <div class="field"><span>注文資材（資材・数量・納期・現場名/備考）</span>
+        <div class="items" id="s-items">${d.items.map((it,i)=>`<div class="item">
+          <input data-i="${i}" data-f="name" value="${esc(it.name)}" placeholder="資材名" aria-label="資材名">
+          <input data-i="${i}" data-f="qty" value="${esc(it.qty)}" placeholder="数量" aria-label="数量">
+          <input data-i="${i}" data-f="due" value="${esc(it.due)}" placeholder="納期" aria-label="納期">
+          <input data-i="${i}" data-f="note" value="${esc(it.note)}" placeholder="現場名/備考" aria-label="現場名/備考">
+          <button class="btn x" data-del="${i}" aria-label="この行を削除">×</button></div>`).join('')}</div>
+        <div><button class="btn" id="s-add" style="margin-top:6px">＋ 行を追加</button></div>
+      </div>
+      <div class="g2">
+        <label class="field"><span>納品場所</span><select data-k="place">${S.lists.places.map(x=>`<option ${x===d.place?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
+        <label class="field"><span>納品場所の補足</span><input data-k="placeNote" value="${esc(d.placeNote)}" placeholder="住所・キーボックス番号など"></label>
+      </div>
+      <label class="field"><span>備考欄</span><textarea data-k="remarks" rows="3">${esc(d.remarks)}</textarea></label>
+      <div class="actions">
+        <button class="btn primary" id="s-copy">LINE・メール用の文面をコピー</button>
+        <button class="btn danger" id="s-del">削除</button>
+      </div>
+      <div><p class="hint" style="margin:0 0 4px">入力内容は自動で保存されます。</p><textarea class="copybox" id="s-box" hidden readonly></textarea></div>
+      ${keepPanel(d,'shizai')}
+    </div>
+    <div class="paperbox"><div class="paper" id="s-paper"></div></div>
+  </div>`;
+  paintShizai(d);
+  const f=document.getElementById('s-form');
+  const upd=e=>{const el=e.target;if(el.dataset.k){d[el.dataset.k]=el.value}else if(el.dataset.f){d.items[el.dataset.i][el.dataset.f]=el.value}else return;save();paintShizai(d)};
+  f.addEventListener('input',upd);f.addEventListener('change',upd);
+  f.addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(b){d.items.splice(+b.dataset.del,1);if(!d.items.length)d.items.push({name:'',qty:'',due:'',note:''});save();renderShizai()}});
+  document.getElementById('s-pick').onchange=e=>{ui.shizaiId=e.target.value;renderShizai()};
+  bindPick('s',false,m=>{ui.shizaiId=shizaiFromMaster(m).id;renderShizai()});
+  document.getElementById('s-add').onclick=()=>{d.items.push({name:'',qty:'',due:'',note:''});save();renderShizai()};
+  document.getElementById('s-copy').onclick=()=>copyText(shizaiText(d),document.getElementById('s-box'));
+  bindKeep(d,'shizai',renderShizai);lockForm(d,'s-form');
+  document.getElementById('s-del').onclick=()=>{
+    const a=document.querySelector('#s-form .actions');a.innerHTML=`<span>この注文書を削除しますか？</span><button class="btn danger" id="s-yes">削除する</button><button class="btn" id="s-no">やめる</button>`;
+    document.getElementById('s-no').onclick=()=>renderShizai();
+    document.getElementById('s-yes').onclick=()=>{S.shizai=S.shizai.filter(x=>x!==d);ui.shizaiId=null;save();renderShizai()};
+  };
+}
+function paintShizai(d){
+  const c=coBlock();const rows=d.items.slice();while(rows.length<12)rows.push(null);
+  const fn=document.getElementById('k-fname');if(fn)fn.textContent=fnameText(d,'shizai');
+  document.getElementById('s-paper').innerHTML=`
+    <h4>資材注文書</h4>
+    <div class="pdate">${jpLong(d.date)}　No. ${esc(d.no)}${d.ver>1?'（'+verText(d)+'）':''}</div>
+    ${d.ver>1?`<div class="pver">【変更】第${d.prevVer||d.ver-1}版（同じNo.）の内容を本書に差し替えます。旧版は破棄してください。</div>`:''}
+    <div style="display:flex;justify-content:space-between;gap:12px;align-items:start">
+      <div><div style="font-size:15px;border-bottom:1px solid var(--paper-line);min-width:200px;padding-bottom:2px">${d.to?esc(d.to):'<span class="blank">（宛先）</span>'}　${esc(d.honor)}</div>${d.faxTo?`<div style="font-size:12px">FAX ${esc(d.faxTo)}</div>`:''}</div>
+      <div class="co">${c.name}<br>${c.address}<br>TEL ${c.tel}　FAX ${c.fax}<br>担当 ${c.tantou}${c.mobile}</div>
+    </div>
+    <div>いつもお世話になります。下記資材を注文しますので宜しくお願いします。</div>
+    <table class="tbl-items"><tr><th style="width:auto">注文資材</th><th style="width:60px">数量</th><th style="width:80px">納期</th><th style="width:auto">現場名/備考</th></tr>
+      ${rows.map(it=>`<tr><td>${it?esc(it.name):''}</td><td>${it?esc(it.qty):''}</td><td>${it?esc(it.due):''}</td><td>${it?esc(it.note):''}</td></tr>`).join('')}</table>
+    <div>【納品場所】　${esc(d.place)}${d.placeNote?'　'+esc(d.placeNote):''}</div>
+    <div class="content" style="min-height:80px">備考欄\n${esc(d.remarks)}</div>`;
+}
+function shizaiText(d){
+  const c=S.company;
+  return [`【資材注文書】${d.no}${d.ver>1?'（'+verText(d)+'・変更）':''}`,`${d.to} ${d.honor}`,'','いつもお世話になります。下記資材を注文しますので宜しくお願いします。','',...d.items.filter(i=>i.name).map(i=>`・${i.name}　${i.qty}　納期 ${i.due}${i.note?'　（'+i.note+'）':''}`),'',`【納品場所】${d.place}${d.placeNote?' '+d.placeNote:''}`,d.remarks?'備考：'+d.remarks:'','',[c.name,c.tel&&'TEL '+c.tel,c.tantou&&'担当 '+c.tantou].filter(Boolean).join('　')].filter(x=>x!==null).join('\n');
+}
+
+/* ---------- 設定 ---------- */
+function renderSettei(){
+  const c=S.company;const L=S.lists;
+  const fld=(k,l,ph)=>`<label class="field"><span>${l}</span><input data-c="${k}" value="${esc(c[k])}" placeholder="${ph||''}"></label>`;
+  const ta=(k,l,h)=>`<div class="panel"><h3>${l}</h3><p class="hint" style="margin:0 0 6px">${h}</p><textarea data-l="${k}">${esc(L[k].join('\n'))}</textarea></div>`;
+  view.innerHTML=`<div class="settings">
+    <div class="panel form"><h3>自社情報（${APP==='kotei'?'工程表の緊急連絡先':'帳票の差出人'}）</h3>${fld('name','会社名')}${fld('address','住所')}<div class="form g2">${fld('tel','TEL')}${fld('fax','FAX')}</div><div class="form g2">${fld('tantou','担当者')}${fld('mobile','担当者の携帯')}</div></div>
+    ${APP==='kotei'?ta('vendors','施工業者','1行に1社。工程表の施工業者の候補になります。')+ta('trades','工事内容','工程表の行の候補です。'):ta('vendors','施工業者・仕入先','1行に1社。依頼書・注文書の宛先の候補になります。')+ta('keys','鍵保管場所','依頼書の選択肢です。')+ta('places','納品場所','資材注文書の選択肢です。')+ta('rules','依頼書の注意事項（新規作成時の初期値）','1行に1つ。')}
+    <div class="panel form" id="drv"><h3>Googleドライブ保存</h3>
+      <p class="hint" style="margin:0">写真報告アプリ・物件カルテと同じ「OAuthクライアントID」を入れます。ログインした人のマイドライブに「${APP_FOLDER}」フォルダができ、その中に案件ごとに保存されます。</p>
+      <label class="field"><span>OAuthクライアントID</span><input id="drv-cid" value="${esc(gCfg().clientId||'')}" placeholder="${esc(DEFAULT_CLIENT_ID||'xxxxxxxx.apps.googleusercontent.com')}"></label>
+      <div class="actions"><button class="btn primary" id="drv-save">保存してログインを試す</button>${gCfg().clientId?'<button class="btn" id="drv-clear">消す</button>':''}</div>
+      <p class="hint" id="drv-msg" style="margin:0">${gReady()?(signedIn()?esc(G.email||'')+' でログイン中です。':'設定済みです。'):'未設定です（未設定のときはPDFをパソコンに保存します）。'}</p>
+    </div>
+    <div class="panel"><h3>データ</h3><p class="hint" style="margin:0 0 8px">サンプルに戻すと、このブラウザに保存した内容はすべて消えます。</p><div class="actions" id="reset-box"><button class="btn danger" id="reset">サンプルに戻す</button></div></div>
+  </div>`;
+  view.querySelectorAll('[data-c]').forEach(el=>el.oninput=()=>{c[el.dataset.c]=el.value;save()});
+  const dm=document.getElementById('drv-msg');
+  const dc=document.getElementById('drv-clear');if(dc)dc.onclick=()=>{setGCfg({});G.tc=null;G.token=null;paintLogin();renderSettei()};
+  document.getElementById('drv-save').onclick=async()=>{
+    const cid=document.getElementById('drv-cid').value.trim();
+    if(cid&&!/\.apps\.googleusercontent\.com$/.test(cid)){dm.textContent='クライアントIDは「….apps.googleusercontent.com」で終わる文字です。';return}
+    setGCfg({clientId:cid});G.tc=null;G.token=null;paintLogin();
+    if(!gReady()){dm.textContent='未設定です。';return}
+    dm.textContent='ログインしています…';
+    try{await getToken();const f=await findOrMakeFolder(APP_FOLDER,'root');paintLogin();dm.innerHTML='つながりました。保存先：'+(isHttps(f.webViewLink)?`<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">マイドライブ ／ ${esc(APP_FOLDER)}</a>`:'マイドライブ ／ '+esc(APP_FOLDER))}
+    catch(e){dm.textContent='つながりませんでした：'+((e&&e.message)||'不明')+'。クライアントIDと、Google Cloudの「承認済みのJavaScript生成元」にこのアプリのURLが入っているか確認してください。'}
+  };
+  view.querySelectorAll('[data-l]').forEach(el=>el.oninput=()=>{L[el.dataset.l]=el.value.split('\n').map(s=>s.trim()).filter(Boolean);save()});
+  document.getElementById('reset').onclick=()=>{const b=document.getElementById('reset-box');b.innerHTML='<span>本当に戻しますか？</span><button class="btn danger" id="r-yes">戻す</button><button class="btn" id="r-no">やめる</button>';
+    document.getElementById('r-no').onclick=()=>renderSettei();
+    document.getElementById('r-yes').onclick=()=>{S=seed();ui.pid=S.projects[0].id;ui.tab=TABS[0][0];ui.iraiId=null;ui.shizaiId=null;save();renderSettei()}};
+}
+
+render();paintLogin();
+})();
+</script>
+
+</body></html>

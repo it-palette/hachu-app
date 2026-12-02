@@ -179,6 +179,16 @@ td.cell:hover{outline:1px solid var(--accent);outline-offset:-1px}
   .pv-foot .btn{flex:1 1 auto}
 }
 
+/* Googleドライブ接続カード（写真報告アプリと同じ形） */
+.card.drive{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}
+.card.drive b{font-size:15px}
+.card.drive .hint{margin:0}
+.card.drive .drivebtn{width:100%;padding:11px 16px;font-size:15px;font-weight:700}
+.card.drive.on{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px}
+.syncchip{font-size:12px;font-weight:700;color:var(--done)}
+.btn.small{padding:3px 10px;font-size:12px}
+a.btn{text-decoration:none;color:inherit;display:inline-flex;align-items:center}
+
 /* 選択中の案件バー */
 .casebar{background:var(--accent-soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}
 .casebar .cb-top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end}
@@ -226,8 +236,8 @@ td.cell:hover{outline:1px solid var(--accent);outline-offset:-1px}
   <header class="top">
     <h1>発注書アプリ</h1>
     <span class="sample">最初に表示されるのはサンプルデータです。入力した内容はこのブラウザにだけ保存されます。</span>
-    <span id="login" style="margin-left:auto;display:flex;gap:8px;align-items:center;font-size:12px"></span>
   </header>
+  <div id="login"></div>
   <nav class="tabs" role="tablist" id="tabs"></nav>
   <main id="view"></main>
 </div>
@@ -487,36 +497,47 @@ function copyText(txt,box){
 const DL={save:async({filename,data})=>{const u=URL.createObjectURL(data);const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),10000);return{status:'saved'}}};
 /* ===== Googleログイン＋ドライブ保存 =====
    写真報告アプリ・物件カルテと同じOAuthクライアントIDを下に貼り付けます（「設定」タブからも入れられます） */
-const DEFAULT_CLIENT_ID='';
+const DEFAULT_CLIENT_ID='931616458196-kgb65b3o84kfup19l382beslr1tgtd2v.apps.googleusercontent.com'; // 写真報告アプリと同じID
 const APP_FOLDER='発注書アプリ';
 const GKEY=KEY+':google';
 function gCfg(){try{return JSON.parse(localStorage.getItem(GKEY)||'{}')||{}}catch(e){return{}}}
 function setGCfg(c){try{localStorage.setItem(GKEY,JSON.stringify(c))}catch(e){}}
 const clientId=()=>String(gCfg().clientId||DEFAULT_CLIENT_ID||'').trim();
 function gReady(){return !!clientId()}
-const G={token:null,exp:0,email:'',tc:null,tcId:'',pending:null};
+const lsg=(k,v)=>{try{if(v===undefined)return localStorage.getItem(GKEY+':'+k)||'';localStorage.setItem(GKEY+':'+k,v)}catch(e){return''}};
+const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file';
+const G={token:null,exp:0,email:lsg('email'),tc:null,tcId:'',pending:null,rootUrl:''};
+const wasOn=()=>lsg('on')==='1';
 const signedIn=()=>!!(G.token&&Date.now()<G.exp);
 function initTC(){
   if(G.tc&&G.tcId===clientId())return G.tc;
   if(!(window.google&&google.accounts&&google.accounts.oauth2))throw{message:'Googleのログイン部品を読み込めませんでした。少し待ってからもう一度押してください'};
   G.tcId=clientId();
-  G.tc=google.accounts.oauth2.initTokenClient({client_id:G.tcId,scope:'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email',
-    callback:r=>{const pd=G.pending;G.pending=null;if(!pd)return;if(r.error){pd.rej({message:'ログインできませんでした（'+r.error+'）'});return}
-      G.token=r.access_token;G.exp=Date.now()+(Number(r.expires_in||3600)-60)*1000;pd.res(G.token);fetchEmail()},
+  G.tc=google.accounts.oauth2.initTokenClient({client_id:G.tcId,scope:DRIVE_SCOPE,
+    callback:r=>{const pd=G.pending;G.pending=null;if(!pd)return;if(r.error||!r.access_token){pd.rej({message:'ログインできませんでした'+(r.error?'（'+r.error+'）':'')});return}
+      if(google.accounts.oauth2.hasGrantedAllScopes&&!google.accounts.oauth2.hasGrantedAllScopes(r,DRIVE_SCOPE)){pd.rej({message:'「ドライブのファイルの参照・作成」にチェックを入れて許可してください'});return}
+      G.token=r.access_token;G.exp=Date.now()+(Number(r.expires_in||3600)-120)*1000;lsg('on','1');clearTimeout(G.expT);G.expT=setTimeout(paintLogin,G.exp-Date.now()+1000);pd.res(G.token);fetchEmail()},
     error_callback:e=>{const pd=G.pending;G.pending=null;pd&&pd.rej({message:e&&e.type==='popup_closed'?'ログインがキャンセルされました':'ログイン画面を開けませんでした（ポップアップを許可してください）'})}});
   return G.tc;
 }
 function getToken(){
   if(signedIn())return Promise.resolve(G.token);
-  return new Promise((res,rej)=>{try{const tc=initTC();G.pending={res,rej};tc.requestAccessToken({prompt:G.email?'':'select_account'})}catch(e){rej(e)}});
+  return new Promise((res,rej)=>{try{const tc=initTC();G.pending={res,rej};tc.requestAccessToken(G.email?{prompt:'',login_hint:G.email}:{prompt:'select_account'})}catch(e){rej(e)}});
 }
-async function fetchEmail(){try{const r=await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+G.token}});const j=await r.json();G.email=j.email||''}catch(e){}paintLogin()}
-function signOut(){try{if(G.token&&window.google&&google.accounts)google.accounts.oauth2.revoke(G.token,()=>{})}catch(e){}G.token=null;G.exp=0;G.email='';paintLogin();render()}
+async function fetchEmail(){try{const r=await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',{headers:{Authorization:'Bearer '+G.token}});const j=await r.json();G.email=(j.user&&j.user.emailAddress)||G.email;lsg('email',G.email)}catch(e){}
+  try{const f=await findOrMakeFolder(APP_FOLDER,'root');G.rootUrl=isHttps(f.webViewLink)?f.webViewLink:''}catch(e){}paintLogin()}
+function signOut(){try{if(G.token&&window.google&&google.accounts)google.accounts.oauth2.revoke(G.token,()=>{})}catch(e){}G.token=null;G.exp=0;G.email='';G.rootUrl='';lsg('on','');lsg('email','');paintLogin();render()}
+function connect(){return getToken().then(()=>{paintLogin();render();return true},e=>{const el=document.getElementById('g-err');if(el)el.textContent=(e&&e.message)||'Googleに接続できませんでした';return false})}
 function paintLogin(){
   const el=document.getElementById('login');if(!el)return;
-  if(!gReady()){el.innerHTML='<span class="hint">Googleドライブ保存は未設定（設定タブ）</span>';return}
-  if(signedIn()){el.innerHTML=`<span>${esc(G.email||'Googleアカウント')} でログイン中</span><button class="btn" id="g-out">ログアウト</button>`;document.getElementById('g-out').onclick=signOut}
-  else{el.innerHTML='<button class="btn primary" id="g-in">Googleでログイン</button>';document.getElementById('g-in').onclick=()=>getToken().then(()=>{paintLogin();render()},e=>{el.insertAdjacentHTML('beforeend','<span class="hint" style="color:var(--danger)">'+esc(e.message||'ログインできませんでした')+'</span>')})}
+  if(!gReady()){el.innerHTML='<div class="card drive"><b>Googleドライブ保存（準備中）</b><p class="hint">設定が終わると、発注書のPDFがGoogleドライブに案件ごとに保存されます。今はこの端末にダウンロードされます。</p></div>';return}
+  if(signedIn()){
+    el.innerHTML=`<div class="card drive on"><span class="syncchip">✓ ドライブに接続中</span><span class="hint">${esc(G.email||'Googleアカウント')} のドライブ「${esc(APP_FOLDER)}」フォルダに案件ごとに保存します。</span><span style="flex:1"></span>${G.rootUrl?`<a class="btn small" href="${esc(G.rootUrl)}" target="_blank" rel="noopener">ドライブで開く</a>`:''}<button class="btn small" id="g-out">接続を解除</button></div>`;
+    document.getElementById('g-out').onclick=e=>{const b=e.currentTarget;if(b.dataset.armed){signOut()}else{b.dataset.armed='1';b.textContent='もう一度で解除';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='接続を解除'}},3000)}};
+    return;
+  }
+  el.innerHTML=`<div class="card drive"><b>Googleドライブ</b><p class="hint">${wasOn()?`前回は ${esc(G.email||'Googleアカウント')} のドライブに保存していました。開いたとき（と約1時間ごと）に下のボタンで接続してください。`:`接続すると、発注書のPDFがGoogleドライブの「${esc(APP_FOLDER)}」フォルダに案件ごとに保存され、パソコンとスマホのどちらからでも確認できます。`}</p><button class="btn primary drivebtn" id="g-in">${wasOn()?'Googleドライブに接続する':'Googleでログインして接続'}</button><p class="hint" id="g-err" style="color:var(--danger);margin:0"></p></div>`;
+  document.getElementById('g-in').onclick=connect;
 }
 async function gapi(path,opt){
   opt=opt||{};const t=await getToken();
@@ -1028,26 +1049,10 @@ function renderSettei(){
   view.innerHTML=`<div class="settings">
     <div class="panel form"><h3>自社情報（${APP==='kotei'?'工程表の緊急連絡先':'帳票の差出人'}）</h3>${fld('name','会社名')}${fld('address','住所')}<div class="form g2">${fld('tel','TEL')}${fld('fax','FAX')}</div><div class="form g2">${fld('tantou','担当者')}${fld('mobile','担当者の携帯')}</div></div>
     ${APP==='kotei'?ta('vendors','施工業者','1行に1社。工程表の施工業者の候補になります。')+ta('trades','工事内容','工程表の行の候補です。'):ta('vendors','施工業者・仕入先','1行に1社。依頼書・注文書の宛先の候補になります。')+ta('keys','鍵保管場所','依頼書の選択肢です。')+ta('places','納品場所','資材注文書の選択肢です。')+ta('rules','依頼書の注意事項（新規作成時の初期値）','1行に1つ。')}
-    <div class="panel form" id="drv"><h3>Googleドライブ保存</h3>
-      <p class="hint" style="margin:0">写真報告アプリ・物件カルテと同じ「OAuthクライアントID」を入れます。ログインした人のマイドライブに「${APP_FOLDER}」フォルダができ、その中に案件ごとに保存されます。</p>
-      <label class="field"><span>OAuthクライアントID</span><input id="drv-cid" value="${esc(gCfg().clientId||'')}" placeholder="${esc(DEFAULT_CLIENT_ID||'xxxxxxxx.apps.googleusercontent.com')}"></label>
-      <div class="actions"><button class="btn primary" id="drv-save">保存してログインを試す</button>${gCfg().clientId?'<button class="btn" id="drv-clear">消す</button>':''}</div>
-      <p class="hint" id="drv-msg" style="margin:0">${gReady()?(signedIn()?esc(G.email||'')+' でログイン中です。':'設定済みです。'):'未設定です（未設定のときはPDFを端末に保存します）。'}</p>
-    </div>
+    <div class="panel"><h3>Googleドライブ保存</h3><p class="hint" style="margin:0">接続・解除は画面上部の「Googleドライブ」の枠から行います。保存先はログインしたアカウントのマイドライブ「${APP_FOLDER}」フォルダです。</p></div>
     <div class="panel"><h3>データ</h3><p class="hint" style="margin:0 0 8px">サンプルに戻すと、このブラウザに保存した内容はすべて消えます。</p><div class="actions" id="reset-box"><button class="btn danger" id="reset">サンプルに戻す</button></div></div>
   </div>`;
   view.querySelectorAll('[data-c]').forEach(el=>el.oninput=()=>{c[el.dataset.c]=el.value;save()});
-  const dm=document.getElementById('drv-msg');
-  const dc=document.getElementById('drv-clear');if(dc)dc.onclick=()=>{setGCfg({});G.tc=null;G.token=null;paintLogin();renderSettei()};
-  document.getElementById('drv-save').onclick=async()=>{
-    const cid=document.getElementById('drv-cid').value.trim();
-    if(cid&&!/\.apps\.googleusercontent\.com$/.test(cid)){dm.textContent='クライアントIDは「….apps.googleusercontent.com」で終わる文字です。';return}
-    setGCfg({clientId:cid});G.tc=null;G.token=null;paintLogin();
-    if(!gReady()){dm.textContent='未設定です。';return}
-    dm.textContent='ログインしています…';
-    try{await getToken();const f=await findOrMakeFolder(APP_FOLDER,'root');paintLogin();dm.innerHTML='つながりました。保存先：'+(isHttps(f.webViewLink)?`<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">マイドライブ ／ ${esc(APP_FOLDER)}</a>`:'マイドライブ ／ '+esc(APP_FOLDER))}
-    catch(e){dm.textContent='つながりませんでした：'+((e&&e.message)||'不明')+'。クライアントIDと、Google Cloudの「承認済みのJavaScript生成元」にこのアプリのURLが入っているか確認してください。'}
-  };
   view.querySelectorAll('[data-l]').forEach(el=>el.oninput=()=>{L[el.dataset.l]=el.value.split('\n').map(s=>s.trim()).filter(Boolean);save()});
   document.getElementById('reset').onclick=()=>{const b=document.getElementById('reset-box');b.innerHTML='<span>本当に戻しますか？</span><button class="btn danger" id="r-yes">戻す</button><button class="btn" id="r-no">やめる</button>';
     document.getElementById('r-no').onclick=()=>renderSettei();

@@ -256,6 +256,16 @@ a.btn{text-decoration:none;color:inherit;display:inline-flex;align-items:center}
 .mapframe{border-radius:6px;overflow:hidden;background:var(--bg);min-height:60px}
 .mapframe iframe{display:block;width:100%;height:240px;border:0}
 .paper .maplk{font-size:.85em;margin-left:6px;color:#555}
+
+/* 一覧・絞り込み・複製 */
+.listtop{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:12px}
+.filters{display:grid;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr)) auto;gap:8px 10px;align-items:end;margin-bottom:6px}
+.filters .chk{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);padding-bottom:8px;white-space:nowrap}
+@media (max-width:820px){.filters{grid-template-columns:1fr 1fr}.filters .f-q{grid-column:1/-1}}
+.lrow{display:flex;gap:6px;align-items:stretch}
+.lrow .drow{flex:1;min-width:0}
+.lrow.old{opacity:.6}
+.dupbtn{flex:none;font-size:12px;line-height:1.3;padding:6px 10px;color:var(--accent);border-color:var(--accent);font-weight:700}
 /* 物件中心の画面 */
 .backbar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-bottom:12px}
 .bb-t{display:flex;flex-direction:column;line-height:1.35;min-width:0;flex:1 1 200px}
@@ -293,7 +303,7 @@ nav.tabs.sub{margin-bottom:12px}
 <div class="wrap">
   <header class="top">
     <h1>発注書アプリ</h1>
-    <span class="sample">最初はサンプルの物件が入っています。Googleドライブに接続すると、入力した内容がドライブにも保管され、同じアカウントのパソコン・スマホで共有されます。</span>
+    <span class="sample">最初はサンプルの依頼書が入っています。Googleドライブに接続すると、入力した内容がドライブにも保管され、同じアカウントのパソコン・スマホで共有されます。</span>
   </header>
   <div id="login"></div>
   <nav class="tabs" role="tablist" id="tabs"></nav>
@@ -306,7 +316,7 @@ nav.tabs.sub{margin-bottom:12px}
 (function(){
 const APP='hachu';
 const KEY='genba-'+APP+'-v1';
-const TABS=APP==='kotei'?[['kotei','工程表'],['settei','設定']]:[['bukken','物件'],['vendor','発注先'],['settei','設定']];
+const TABS=APP==='kotei'?[['kotei','工程表'],['settei','設定']]:[['irai','工事依頼書'],['shizai','資材注文書'],['settei','設定']];
 document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" data-tab="${k}">${l}</button>`).join('');
 const WD=['日','月','火','水','木','金','土'];
 const pad=n=>String(n).padStart(2,'0');
@@ -383,25 +393,24 @@ function addSampleMaster(){S.master=[{id:uid(),sample:true,no:'2026-001',custome
 if(!S.master)addSampleMaster();
 
 const NAVK=KEY+':nav2';
-const ui={mid:null,psub:'irai',pv:'',pq:'',vq:'',vname:null,doc:null,showOld:false,flash:'',daichoAll:false,tab:TABS[0][0],pid:S.projects[0]&&S.projects[0].id,sel:null,iraiId:null,shizaiId:null};
-try{const n=JSON.parse(localStorage.getItem(NAVK)||'null');if(n){['tab','mid','psub','vname','doc','iraiId','shizaiId','pv'].forEach(k=>{if(n[k]!==undefined)ui[k]=n[k]})}}catch(e){}
+const ui={f:{},mid:null,psub:'irai',pv:'',pq:'',vq:'',vname:null,doc:null,showOld:false,flash:'',daichoAll:false,tab:TABS[0][0],pid:S.projects[0]&&S.projects[0].id,sel:null,iraiId:null,shizaiId:null};
+try{const n=JSON.parse(localStorage.getItem(NAVK)||'null');if(n){['tab','doc','iraiId','shizaiId','f'].forEach(k=>{if(n[k]!==undefined)ui[k]=n[k]})}}catch(e){}
+if(ui.doc==='irai'||ui.doc==='shizai')ui.tab=ui.doc;
 if(!TABS.some(x=>x[0]===ui.tab))ui.tab=TABS[0][0];
-function saveNav(){try{localStorage.setItem(NAVK,JSON.stringify({tab:ui.tab,mid:ui.mid,psub:ui.psub,vname:ui.vname,doc:ui.doc,iraiId:ui.iraiId,shizaiId:ui.shizaiId,pv:ui.pv}))}catch(e){}}
+function saveNav(){try{localStorage.setItem(NAVK,JSON.stringify({tab:ui.tab,doc:ui.doc,iraiId:ui.iraiId,shizaiId:ui.shizaiId,f:ui.f}))}catch(e){}}
 const proj=()=>S.projects.find(p=>p.id===ui.pid)||S.projects[0];
 const view=document.getElementById('view');
 const editor=document.getElementById('editor');
 
-function setTab(t){if(t===ui.tab&&!ui.doc){if(t==='bukken'){ui.mid=null;ui.pv=''}if(t==='vendor')ui.vname=null}ui.tab=t;ui.doc=null;ui.sel=null;editor.hidden=true;render();window.scrollTo(0,0)}
+function setTab(t){ui.tab=t;ui.doc=null;ui.sel=null;editor.hidden=true;render();window.scrollTo(0,0)}
 document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)setTab(b.dataset.tab)});
 
 function render(){
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===ui.tab));
-  if(ui.mid&&ui.mid!==NONE&&!S.master.some(m=>m.id===ui.mid))ui.mid=null;
   saveNav();
   if(ui.doc==='irai')return renderIrai();
   if(ui.doc==='shizai')return renderShizai();
-  if(ui.tab==='bukken')return ui.mid?renderProp():renderPropList();
-  if(ui.tab==='vendor')return renderVendor();
+  if(ui.tab==='irai'||ui.tab==='shizai')return renderList(ui.tab);
   if(ui.tab==='kotei')return renderKotei();
   renderSettei();
 }
@@ -555,11 +564,11 @@ function openEditor(){
 /* ---------- 共通：帳票 ---------- */
 function nextNo(kind){S.seq[kind]=(S.seq[kind]||0)+1;const y=todayISO().slice(0,4);return (kind==='irai'?'依':'資')+'-'+y+'-'+String(S.seq[kind]).padStart(4,'0')}
 function newIrai(pre){
-  const d=Object.assign({id:uid(),no:nextNo('irai'),kind:'工事',to:'',honor:'御中',date:todayISO(),bukken:'',room:'',address:'',keyType:S.lists.keys[0]||'',keyNo:'',datetime:'',content:'',lines:[],totalMode:'none',taxMode:'税抜',parking:'',rules:S.lists.rules.slice(),status:'下書き',from:null},pre||{});norm(d);
+  const d=Object.assign({id:uid(),createdAt:todayISO(),no:nextNo('irai'),kind:'工事',to:'',honor:'御中',date:todayISO(),bukken:'',room:'',address:'',keyType:S.lists.keys[0]||'',keyNo:'',datetime:'',content:'',lines:[],totalMode:'none',taxMode:'税抜',parking:'',rules:S.lists.rules.slice(),status:'下書き',from:null},pre||{});norm(d);
   S.irai.unshift(d);save();return d;
 }
 function newShizai(){
-  const d={id:uid(),no:nextNo('shizai'),to:'',honor:'御中',date:todayISO(),items:[{name:'',qty:'',due:'',note:''}],place:S.lists.places[0]||'',placeNote:'',remarks:'',status:'下書き'};norm(d);
+  const d={id:uid(),createdAt:todayISO(),no:nextNo('shizai'),genba:'',to:'',honor:'御中',date:todayISO(),items:[{name:'',qty:'',due:'',note:''}],place:S.lists.places[0]||'',placeNote:'',remarks:'',status:'下書き'};norm(d);
   S.shizai.unshift(d);save();return d;
 }
 function coBlock(){
@@ -609,14 +618,14 @@ function signOut(){Object.keys(FOLDERS).forEach(k=>delete FOLDERS[k]);try{if(G.t
 function connect(){return getToken().then(()=>{paintLogin();render();syncNow(true);return true},e=>{const el=document.getElementById('g-err');if(el)el.textContent=(e&&e.message)||'Googleに接続できませんでした';return false})}
 function paintLogin(){
   const el=document.getElementById('login');if(!el)return;
-  if(!gReady()){el.innerHTML='<div class="card drive"><b>Googleドライブ保存（準備中）</b><p class="hint">設定が終わると、発注書のPDFがGoogleドライブに物件ごとに保存されます。今はこの端末にダウンロードされます。</p></div>';return}
+  if(!gReady()){el.innerHTML='<div class="card drive"><b>Googleドライブ保存（準備中）</b><p class="hint">設定が終わると、発注書のPDFがGoogleドライブに発注書ごとのフォルダで保存されます。今はこの端末にダウンロードされます。</p></div>';return}
   if(signedIn()){
-    el.innerHTML=`<div class="card drive on"><span class="syncchip">✓ ドライブに接続中</span><span class="hint">${esc(G.email||'Googleアカウント')} のドライブ「${esc(APP_FOLDER)}」フォルダに物件ごとに保存します。</span><span style="flex:1"></span><button class="btn small" id="g-sync-now">今すぐ同期</button>${G.rootUrl?`<a class="btn small" href="${esc(G.rootUrl)}" target="_blank" rel="noopener">ドライブで開く</a>`:''}<button class="btn small" id="g-out">接続を解除</button><span class="syncline" id="g-sync" style="flex-basis:100%"></span></div>`;
+    el.innerHTML=`<div class="card drive on"><span class="syncchip">✓ ドライブに接続中</span><span class="hint">${esc(G.email||'Googleアカウント')} のドライブ「${esc(APP_FOLDER)}」フォルダに、発注書ごとのフォルダ（日付_【作成中/作成完了】_発注先_物件名）を作って保存します。</span><span style="flex:1"></span><button class="btn small" id="g-sync-now">今すぐ同期</button>${G.rootUrl?`<a class="btn small" href="${esc(G.rootUrl)}" target="_blank" rel="noopener">ドライブで開く</a>`:''}<button class="btn small" id="g-out">接続を解除</button><span class="syncline" id="g-sync" style="flex-basis:100%"></span></div>`;
     document.getElementById('g-sync-now').onclick=()=>syncNow(true);paintSync();
     document.getElementById('g-out').onclick=e=>{const b=e.currentTarget;if(b.dataset.armed){signOut()}else{b.dataset.armed='1';b.textContent='もう一度で解除';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='接続を解除'}},3000)}};
     return;
   }
-  el.innerHTML=`<div class="card drive"><b>Googleドライブ</b><p class="hint">${wasOn()?`前回は ${esc(G.email||'Googleアカウント')} のドライブに保存していました。開いたとき（と約1時間ごと）に下のボタンで接続してください。接続すると、ほかの端末で作った内容も読み込みます。`:`接続すると、発注書のPDFとスプレッドシートがGoogleドライブの「${esc(APP_FOLDER)}」フォルダに物件ごとに保存されます。作成中の内容も自動でバックアップされ、同じアカウントならパソコンとスマホで同じ内容を使えます。`}</p>${wasOn()&&lsg('dirty')==='1'?'<p class="note warn" style="margin:0">この端末で変えた内容が、まだドライブに送られていません。接続すると送ります。</p>':''}<button class="btn primary drivebtn" id="g-in">${wasOn()?'Googleドライブに接続する':'Googleでログインして接続'}</button><p class="hint" id="g-err" style="color:var(--danger);margin:0"></p></div>`;
+  el.innerHTML=`<div class="card drive"><b>Googleドライブ</b><p class="hint">${wasOn()?`前回は ${esc(G.email||'Googleアカウント')} のドライブに保存していました。開いたとき（と約1時間ごと）に下のボタンで接続してください。接続すると、ほかの端末で作った内容も読み込みます。`:`接続すると、発注書のPDFとスプレッドシートがGoogleドライブの「${esc(APP_FOLDER)}」フォルダに発注書ごとに保存されます。作成中の内容も自動でバックアップされ、同じアカウントならパソコンとスマホで同じ内容を使えます。`}</p>${wasOn()&&lsg('dirty')==='1'?'<p class="note warn" style="margin:0">この端末で変えた内容が、まだドライブに送られていません。接続すると送ります。</p>':''}<button class="btn primary drivebtn" id="g-in">${wasOn()?'Googleドライブに接続する':'Googleでログインして接続'}</button><p class="hint" id="g-err" style="color:var(--danger);margin:0"></p></div>`;
   document.getElementById('g-in').onclick=connect;
 }
 async function gapi(path,opt){
@@ -652,10 +661,9 @@ async function listFiles(q,fields,order){
   for(let i=0;i<10;i++){const j=await gapi('files?q='+encodeURIComponent(q)+'&pageSize=200&orderBy='+encodeURIComponent(order||'createdTime desc')+'&fields='+encodeURIComponent('nextPageToken,files('+fields+')')+(tok?'&pageToken='+encodeURIComponent(tok):''));out=out.concat(j.files||[]);tok=j.nextPageToken;if(!tok)break}
   return out;
 }
-/* 保存（版）：物件フォルダに「日時_工事依頼書_宛先_No.pdf」と同じ名前のスプレッドシートを並べて残す。上書きしません */
+/* 保存（版）：発注書ごとのフォルダに「日時_工事依頼書_宛先_No.pdf」と同じ名前のスプレッドシートを並べて残す。上書きしません */
 async function driveSaveVersion(d,kind,stem,pdf,xlsx){
-  const root=await findOrMakeFolder(APP_FOLDER,'root');
-  const folder=await findOrMakeFolder(safe(d.anken)||'物件未設定',root.id);
+  const folder=await ensureFolder(d,kind,d._doneAt);
   const ap={app:'hachu',dno:String(d.no),did:d.id,ver:String(Date.now())};
   const f=await driveUpload({name:stem+'.pdf',parents:[folder.id],mimeType:'application/pdf',appProperties:ap,blob:pdf});
   let sh=null,sheetErr='';
@@ -691,7 +699,8 @@ function mergeIn(R){
     const rs=R[c]||[];const rmap=new Map(rs.map(o=>[o.id,o]));const seen=new Set();const out=[];
     S[c].forEach(lo=>{
       seen.add(lo.id);const ro=rmap.get(lo.id);
-      if(!ro&&c==='master'&&remoteHas&&isSample(lo))return; // 触っていないサンプルは持ち込まない
+      if(!ro&&c==='master'&&remoteHas&&isSample(lo))return;
+      if(!ro&&c!=='master'&&lo.sample&&!lo.updatedAt&&(R[c]||[]).length)return; // 触っていないサンプルは持ち込まない
       // 開いている画面の参照が切れないよう、新しい内容は同じ入れ物に入れ直す
       if(ro&&(ro.updatedAt||0)>(lo.updatedAt||0)){Object.keys(lo).forEach(k=>delete lo[k]);Object.assign(lo,JSON.parse(JSON.stringify(ro)))}
       if(!gone(lo))out.push(lo);
@@ -731,6 +740,7 @@ async function syncNow(manual){
       await driveUpload(id?{id,blob}:{name:LIVE_NAME,parents:[folder.id],mimeType:'application/json',appProperties:{app:'hachu',kind:'hachu-live'},blob});
       await dailySnap(folder,blob);
     }
+    await syncFolders();
     if(SYNC.gen===gen)lsg('dirty','');
     lsg('synced',stamp());ok=true;
     SYNC.msg=got&&manual?'ほかの端末の変更を読み込みました。':'';
@@ -789,7 +799,7 @@ async function buildXlsx(d,kind){
     r++;
     const mu=mapUrlOf(d);
     const row=(label,val,opt)=>{put(r,1,label,{border:box,align:{horizontal:'center',vertical:'middle'},fill:'FFF2F2F2'});if(opt&&opt.room){put(r,2,val,{border:box,font:opt.font});put(r,3,opt.room,{border:box});put(r,4,'',{border:box});merge(r,3,r,4)}else{merge(r,2,r,4);put(r,2,val,{border:box,align:{wrapText:true,vertical:'middle'},font:opt&&opt.font});boxRange(r,2,r,4)}r++};
-    row('物件名',link(d.bukken,mu),{room:(d.room?d.room+' 号室':''),font:mu?{color:{argb:'FF1155CC'},underline:true}:undefined});
+    row('物件名',d.bukken||'',{room:(d.room?d.room+' 号室':'')});
     row('住所',link(d.address,mu),{font:mu?{color:{argb:'FF1155CC'},underline:true}:undefined});
     row('鍵保管場所',(d.keyType||'')+(d.keyNo?'（'+d.keyNo+'）':''));
     row('施工日時',d.datetime||'');
@@ -833,7 +843,7 @@ function histBody(d){
   const H=ui.hist;
   if(!H||H.no!==d.no)return '<p class="hint">読み込んでいます…</p>';
   if(H.err)return `<p class="hint" style="color:var(--danger)">読み込めませんでした：${esc(H.err)}</p><button class="btn" data-h="reload">もう一度読み込む</button>`;
-  if(!H.rows.length)return '<p class="hint">ドライブに保存した版はまだありません。（この機能より前に保存したPDFは、物件フォルダを開いて確認・削除してください）</p>';
+  if(!H.rows.length)return '<p class="hint">ドライブに保存した版はまだありません。（この機能より前に保存したPDFは、以前の物件フォルダを開いて確認・削除してください）</p>';
   const thisYear=new Date().getFullYear()+'年';
   return `<p class="hint" style="margin:4px 0">同じNo.（第2版などを含む）を新しい順に出しています。削除するとドライブのゴミ箱に移ります（30日間はゴミ箱から元に戻せます）。</p>
     <div class="hlist">${H.rows.map((v,i)=>`<div class="hrow"><label><input type="checkbox" data-hv="${esc(v.ver)}"><span><span class="ht">${fmtY(v.t)===thisYear?'':esc(fmtY(v.t))}${esc(fmtT(v.t))}</span> ${i===0?'<span class="tag">最新</span>':''}<br><span class="hn">${esc(v.name)}</span></span></label>
@@ -945,34 +955,61 @@ const isHttps=u=>typeof u==='string'&&/^https:\/\//.test(u);
 const stamp=()=>{const d=new Date();return todayISO()+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
 const stShort=s=>{if(!s)return'';const [a,b]=s.split(' ');const p=parts(a);return p.m+'/'+p.d+(b?' '+b:'')};
 const safe=s=>String(s||'').replace(/[\\/:*?"<>|\r\n\t]+/g,'').replace(/\s+/g,' ').trim();
-function stLabel(d){if(d.replacedBy)return'差替済（旧版）';if(d.st.pdf)return'PDF保存済';return'下書き'}
-function stCls(d){return d.replacedBy?'old':d.st.pdf?'done':''}
+function stLabel(d){if(d.replacedBy)return'差替済（旧版）';if(d.st.pdf)return'作成完了';return'作成中'}
+function stCls(d){return d.replacedBy?'old':d.st.pdf?'done':'warn'}
 function docTitle(d,kind){return kind==='irai'?d.kind+'依頼書':'資材注文書'}
+/* ドライブのフォルダ：発注書アプリ ／ 「日付_発注先_物件名」（発注書1件ごと）。最初に保存したときの名前で固定し、第2版なども同じフォルダに入れる */
+/* フォルダ名：「日付_【作成中】_発注先_物件名」。作成中は作った日、作成完了（ドライブに保存）したら完了した日に自動で変わる */
+const createdOf=d=>String(d.createdAt||d.date||todayISO()).slice(0,10);
+function folderOf(d,kind,doneAt){const done=doneAt||d.st.pdf;const day=String(done||createdOf(d)).slice(0,10).replace(/-/g,'');return [day,done?'【作成完了】':'【作成中】',safe(d.to),safe(propOf(d,kind))].filter(Boolean).join('_')}
+const defaultFolder=folderOf;
+// フォルダを用意して名前をそろえる（前に作ったフォルダは名前を変えて使い続けるので、中のファイルはそのまま）
+async function ensureFolder(d,kind,doneAt){
+  const want=folderOf(d,kind,doneAt);const root=await findOrMakeFolder(APP_FOLDER,'root');
+  let f=null;
+  if(d.folderId){try{f=await gapi('files/'+d.folderId+'?fields=id,name,trashed,webViewLink');if(f.trashed)f=null}catch(e){f=null}}
+  if(!f&&d.driveFolder){const a=await listFiles(`name='${qEsc(safe(d.driveFolder))}' and mimeType='application/vnd.google-apps.folder' and '${root.id}' in parents and trashed=false`,'id,name,webViewLink');f=a[0]||null}
+  if(!f){f=await findOrMakeFolder(want,root.id)}
+  else if(f.name!==want){f=await gapi('files/'+f.id+'?fields=id,name,webViewLink',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:want})})}
+  // 同じ版のなかま（第1版・第2版…）は同じフォルダを使う
+  S[kind].filter(x=>x.no===d.no).forEach(x=>{x.folderId=f.id;x.folderName=want;x.folderUrl=isHttps(f.webViewLink)?f.webViewLink:''});
+  return f;
+}
+// 同期のついでに、作成中・作成完了の状態とフォルダ名をそろえる（物件名か宛先が入っているものだけ）
+async function syncFolders(){
+  let n=0;
+  for(const kind of ['irai','shizai'])for(const d of S[kind]){
+    if(d.replacedBy||(d.sample&&!d.updatedAt))continue;if(!(String(d.to||'').trim()||propOf(d,kind)))continue;
+    if(d.folderId&&d.folderName===folderOf(d,kind))continue;
+    try{await ensureFolder(d,kind)}catch(e){}
+    if(++n>=15)break;
+  }
+  if(n)save();
+}
 function ankenOf(d,kind){return d.anken||(kind==='irai'?[d.bukken,d.room&&d.room+'号室'].filter(Boolean).join(' '):'')}
 function verText(d){return d.ver>1?'第'+d.ver+'版':''}
 function fileName(d,kind){return [String(d.date||'').replace(/-/g,''),docTitle(d,kind),safe(d.to)||'宛先未入力',d.no+(d.ver>1?'_第'+d.ver+'版':'')].join('_')+'.pdf'}
 function stemOf(d,kind,at){return [String(at||'').slice(0,10).replace(/-/g,'')+'-'+String(at||'').slice(11,16).replace(':',''),docTitle(d,kind),safe(d.to)||'宛先未入力',d.no+(d.ver>1?'_第'+d.ver+'版':'')].join('_')}
-function fnameText(d,kind){return '保存先：'+APP_FOLDER+' ／ '+(safe(ankenOf(d,kind))||'（物件未入力）')+' ／ '+(d.savedFile||stemOf(d,kind,'YYYY-MM-DD hh:mm').replace(/^[^_]*/,'保存した日時'))+(gReady()?'（PDFとスプレッドシート）':'')}
+function fnameText(d,kind){return '保存先：'+APP_FOLDER+' ／ '+folderOf(d,kind)+' ／ '+(d.savedFile||stemOf(d,kind,'YYYY-MM-DD hh:mm').replace(/^[^_]*/,'保存した日時'))+(gReady()?'（PDFとスプレッドシート）':'')}
 function keepPanel(d,kind){
   const locked=!!d.st.pdf;
-  const ankens=[...new Set([...S.irai,...S.shizai].map(x=>x.anken).filter(Boolean))];
   const st=(n,l,c)=>`<li class="${c}">${n} ${l}</li>`;
-  const links=`${isHttps(d.driveUrl)?`<a class="btn" href="${esc(d.driveUrl)}" target="_blank" rel="noopener">ドライブのPDFを開く</a>`:''}${isHttps(d.sheetUrl)?`<a class="btn" href="${esc(d.sheetUrl)}" target="_blank" rel="noopener">スプレッドシートを開く</a>`:''}${isHttps(d.folderUrl)?`<a class="btn" href="${esc(d.folderUrl)}" target="_blank" rel="noopener">物件フォルダを開く</a>`:''}`;
+  const links=`${isHttps(d.driveUrl)?`<a class="btn" href="${esc(d.driveUrl)}" target="_blank" rel="noopener">ドライブのPDFを開く</a>`:''}${isHttps(d.sheetUrl)?`<a class="btn" href="${esc(d.sheetUrl)}" target="_blank" rel="noopener">スプレッドシートを開く</a>`:''}${isHttps(d.folderUrl)?`<a class="btn" href="${esc(d.folderUrl)}" target="_blank" rel="noopener">ドライブのフォルダを開く</a>`:''}`;
   return `<div class="keep" id="keep">
     <h3>確認・保存・送信</h3>
-    <ol class="fsteps">${st('①','入力',locked?'ok':'cur')}${st('②','PDFで確認',locked?'ok':'')}${st('③','保存',locked?'ok':'')}${st('④','LINE・メールで送る',locked&&!d.replacedBy?'cur':'')}</ol>
+    <ol class="fsteps">${st('①','入力',locked?'ok':'cur')}${st('②','PDFで確認',locked?'ok':'')}${st('③',gReady()?'作成完了（ドライブに保存）':'作成完了（保存）',locked?'ok':'')}${st('④','LINE・メールで送る',locked&&!d.replacedBy?'cur':'')}</ol>
     ${d.replacedBy?`<div class="note warn">この書類は新しい版に差し替え済みです。送るのは新しい版にしてください。 <button class="btn" data-keep="gonew">新しい版を開く</button></div>`:''}
     ${locked?'':`<div class="g2">
-      <label class="field"><span>ドライブのフォルダ名</span><input data-k="anken" list="ankens" value="${esc(d.anken)}" placeholder="${esc(ankenOf(d,kind)||'例：サンプル荘 101号室')}"></label>
-      <label class="field"><span>宛先FAX番号（書類に印字）</span><input data-k="faxTo" value="${esc(d.faxTo)}" placeholder="例：052-000-0000"></label>
+<span></span>
+      <label class="field"><span>宛先FAX番号（書類に印字）</span><input data-k="faxTo" list="dl-faxTo" value="${esc(d.faxTo)}" placeholder="例：052-000-0000"></label>
     </div>
-    <datalist id="ankens">${ankens.map(a=>`<option value="${esc(a)}">`).join('')}</datalist>`}
+`}
     <div class="fname" id="k-fname">${esc(fnameText(d,kind))}</div>
     ${!locked&&!d.replacedBy?`<button class="btn primary big" data-flow="preview">PDFで確認する</button>`:''}
     ${locked&&!d.replacedBy?`<div class="actions">${sendButtons()}</div><div class="actions">${links}<button class="btn" data-flow="preview">PDFを見る</button></div>`:(links?`<div class="actions">${links}</div>`:'')}
-    <p class="hint" id="k-msg" style="margin:0">${ui.flash?esc(ui.flash):locked?(d.replacedBy?'':'保存済みです。LINEやメールで送ってください。'):'確認画面で内容を見てから保存します。保存するたびに日時付きで新しく残るので、前に保存したものも消えません。'}</p>
+    <p class="hint" id="k-msg" style="margin:0">${ui.flash?esc(ui.flash):locked?(d.replacedBy?'':'作成完了です。LINEやメールで送ってください。'):'確認画面で内容を見てから保存します。保存するたびに日時付きで新しく残るので、前に保存したものも消えません。'}</p>
     <textarea class="copybox" id="k-box" hidden readonly></textarea>
-    ${locked&&!d.replacedBy?`<div class="actions"><button class="btn" data-keep="rev">内容を変える（第${d.ver+1}版を作る）</button><button class="btn" data-keep="unlock">保存前に戻す</button></div>`:''}
+    ${locked&&!d.replacedBy?`<div class="actions"><button class="btn" data-keep="rev">内容を変える（第${d.ver+1}版を作る）</button><button class="btn" data-keep="unlock">作成中に戻す</button></div>`:''}
     ${gReady()?`<details class="hist" id="k-hist" ${ui.histOpen?'open':''}><summary>保存した履歴（いつ保存したか・古いものの削除）</summary><div id="k-histbody">${histBody(d)}</div></details>`:''}
   </div>
   ${!d.replacedBy?`<div class="mbar">${locked?'<button class="btn primary big" data-send="share">LINE・メールで送る</button>':'<button class="btn primary big" data-flow="preview">PDFで確認する</button>'}</div>`:''}`;
@@ -982,7 +1019,7 @@ function sendButtons(){
 }
 function lockForm(d,formId){
   if(!d.st.pdf)return;
-  document.querySelectorAll('#'+formId+' [data-k]:not([data-k="faxTo"]):not([data-k="anken"]), #'+formId+' [data-f], #'+formId+' [data-del], #'+formId+' [data-lf], #'+formId+' [data-ldel], #s-add, #i-ladd').forEach(el=>el.disabled=true);
+  document.querySelectorAll('#'+formId+' [data-k]:not([data-k="faxTo"]):not([data-k="driveFolder"]), #'+formId+' [data-f], #'+formId+' [data-del], #'+formId+' [data-lf], #'+formId+' [data-ldel], #s-add, #i-ladd').forEach(el=>el.disabled=true);
 }
 async function makePdf(el){
   if(!window.html2canvas||!window.jspdf)throw{code:'lib',message:'PDF部品を読み込めませんでした'};
@@ -995,7 +1032,7 @@ async function makePdf(el){
   const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait',compress:true});
   const W=210,H=297;let w=W,h=canvas.height*W/canvas.width;if(h>H){h=H;w=canvas.width*H/canvas.height}
   pdf.addImage(jpg,'JPEG',(W-w)/2,0,w,h);
-  // 物件名・住所を押すとGoogleマップが開くように、PDFにリンクを付ける（LINE・メールで送るとき用）
+  // 住所を押すとGoogleマップが開くように、PDFにリンクを付ける（LINE・メールで送るとき用）
   try{const er=el.getBoundingClientRect();const k=w/er.width;
     el.querySelectorAll('[data-map]').forEach(x=>{const u=x.dataset.map;if(!isHttps(u))return;const q=x.getBoundingClientRect();pdf.link((W-w)/2+(q.left-er.left)*k,(q.top-er.top)*k,q.width*k,q.height*k,{url:u})})}catch(e){}
   return {blob:pdf.output('blob'),img:jpg};
@@ -1017,7 +1054,7 @@ function bindKeep(d,kind,rerender){
     pv.querySelectorAll('[data-send]').forEach(b=>b.onclick=()=>send(b.dataset.send,b));
   }
   function closePv(){pv.hidden=true;pv.innerHTML='';document.body.style.overflow='';}
-  const pvFoot=()=>d.st.pdf?sendButtons():`<button class="btn" data-pv="close">戻って直す</button>${gReady()?'<button class="btn" data-pv="local">この端末に保存</button>':''}<button class="btn primary big" data-pv="save">${gReady()?'この内容でGoogleドライブに保存':'この内容で保存（パソコン）'}</button>`;
+  const pvFoot=()=>d.st.pdf?sendButtons():`<button class="btn" data-pv="close">戻って直す</button>${gReady()?'<button class="btn" data-pv="local">この端末に保存</button>':''}<button class="btn primary big" data-pv="save">${gReady()?'この内容で作成完了（Googleドライブに保存）':'この内容で作成完了（パソコンに保存）'}</button>`;
   const pvMsg=t=>{const e=document.getElementById('pv-msg');if(e)e.textContent=t};
   async function openPreview(){
     pvShell('<p class="pv-wait">PDFを作っています…</p>','<button class="btn" data-pv="close">閉じる</button>');
@@ -1031,6 +1068,7 @@ function bindKeep(d,kind,rerender){
     try{
       if(toDrive&&!signedIn()){pvMsg('Googleにログインしてください…');await getToken();paintLogin()}
       if(!d.anken)d.anken=ankenOf(d,kind);
+      d._doneAt=at;
       const r=await ensurePdf();
       if(toDrive){
         pvMsg('スプレッドシートを作っています…');
@@ -1042,8 +1080,8 @@ function bindKeep(d,kind,rerender){
         if(j.sheetErr)sheetNote='（スプレッドシートは保存できませんでした：'+j.sheetErr+'）';
         if(ui.hist&&ui.hist.no===d.no)ui.hist=null;
       }else{await DL.save({filename:fileName(d,kind),data:r.blob})}
-      d.savedAt=at;if(!d.st.pdf)d.st.pdf=at;save();PV.key=pkey();
-      const done=toDrive?'マイドライブの「'+APP_FOLDER+' ／ '+(safe(d.anken)||'物件未設定')+'」に '+stShort(at)+' の版としてPDF'+(sheetNote?'':'とスプレッドシート')+'を保存しました。'+sheetNote:'この端末に保存しました。';
+      delete d._doneAt;d.savedAt=at;if(!d.st.pdf)d.st.pdf=at;save();PV.key=pkey();
+      const done=toDrive?'マイドライブの「'+APP_FOLDER+' ／ '+folderOf(d,kind)+'」に '+stShort(at)+' の版としてPDF'+(sheetNote?'':'とスプレッドシート')+'を保存しました。'+sheetNote:'この端末に保存しました。';
       ui.flash=done;rerender();
       pvShell(`<img src="${r.img}" alt="">`,pvFoot());pvMsg('✓ '+done+' 続けてLINEやメールで送れます。');
     }catch(e){if(b)b.disabled=false;pvMsg('保存できませんでした：'+((e&&(e.message||e.code))||'不明なエラー'))}
@@ -1070,8 +1108,8 @@ function bindKeep(d,kind,rerender){
   if(hd){hd.ontoggle=()=>{ui.histOpen=hd.open;if(hd.open&&signedIn()&&!(ui.hist&&ui.hist.no===d.no))loadHist(d)};bindHist(d);if(hd.open&&signedIn()&&!(ui.hist&&ui.hist.no===d.no))loadHist(d)}
   document.querySelectorAll('[data-keep]').forEach(b=>b.onclick=()=>{
     const a=b.dataset.keep;
-    if(a==='rev'){const nd=JSON.parse(JSON.stringify(d));nd.id=uid();nd.ver=(d.ver||1)+1;nd.prevVer=d.ver||1;nd.st={pdf:null,fax:null,paper:null};nd.driveUrl='';nd.folderUrl='';nd.sheetUrl='';nd.savedFile='';nd.savedAt='';nd.date=todayISO();delete nd.replacedBy;d.replacedBy=nd.id;S[kind].unshift(nd);save();ui[kind+'Id']=nd.id;ui.flash='第'+nd.ver+'版を作りました。変更点を入力して、確認・保存・送信をし直してください。';rerender()}
-    else if(a==='unlock'){const box=b.parentElement;box.innerHTML='<span>保存済みのPDFと中身が食い違う恐れがあります。送る前の修正だけにしてください。</span><button class="btn danger" id="k-unyes">保存前に戻す</button><button class="btn" id="k-unno">やめる</button>';document.getElementById('k-unno').onclick=rerender;document.getElementById('k-unyes').onclick=()=>{d.st={pdf:null,fax:null,paper:null};save();rerender()}}
+    if(a==='rev'){const nd=JSON.parse(JSON.stringify(d));nd.id=uid();nd.ver=(d.ver||1)+1;nd.prevVer=d.ver||1;nd.st={pdf:null,fax:null,paper:null};nd.driveUrl='';nd.folderUrl='';nd.sheetUrl='';nd.savedFile='';nd.savedAt='';nd.date=todayISO();nd.createdAt=todayISO();delete nd.sample;delete nd.replacedBy;d.replacedBy=nd.id;S[kind].unshift(nd);save();ui[kind+'Id']=nd.id;ui.flash='第'+nd.ver+'版を作りました。変更点を入力して、確認・保存・送信をし直してください。';rerender()}
+    else if(a==='unlock'){const box=b.parentElement;box.innerHTML='<span>保存済みのPDFと中身が食い違う恐れがあります。送る前の修正だけにしてください。</span><button class="btn danger" id="k-unyes">作成中に戻す</button><button class="btn" id="k-unno">やめる</button>';document.getElementById('k-unno').onclick=rerender;document.getElementById('k-unyes').onclick=()=>{d.st={pdf:null,fax:null,paper:null};save();rerender()}}
     else if(a==='gonew'){ui[kind+'Id']=d.replacedBy;rerender()}
   });
 }
@@ -1089,246 +1127,147 @@ function iraiFromMaster(m,w){
   return newIrai(pre);
 }
 function shizaiFromMaster(m){const d=newShizai();if(m){d.masterId=m.id;d.anken=masterFolder(m);d.items[0].note=[m.bukken,m.room].filter(Boolean).join(' ');d.placeNote=''}save();return d}
-/* ---------- 物件中心の画面（物件一覧 → 物件 → 依頼書） ---------- */
-const NONE='__none__';
+/* ---------- 一覧（物件名・発注先で探す）→ 書類。新しく作るときは過去の書類を複製 ---------- */
 function propLabel(m){return [m.bukken,m.room&&m.room+'号室'].filter(Boolean).join(' ')||'（物件名未入力）'}
-function propFull(m){return (m.no?m.no+'　':'')+propLabel(m)}
 const hasMaster=d=>!!d.masterId&&S.master.some(m=>m.id===d.masterId);
-const docsOf=(mid,kind)=>S[kind].filter(d=>mid===NONE?!hasMaster(d):d.masterId===mid);
-const byDate=a=>a.slice().sort((x,y)=>(y.date||'').localeCompare(x.date||''));
+const byDate=a=>a.slice().sort((x,y)=>(y.date||'').localeCompare(x.date||'')||String(y.no).localeCompare(String(x.no)));
 const unsavedOf=a=>a.filter(d=>!d.replacedBy&&!d.st.pdf).length;
 const liveOf=a=>a.filter(d=>!d.replacedBy).length;
+const roomTxt=r=>r?String(r).replace(/号室$/,'')+'号室':'';
+// 物件名（一覧・絞り込み用）。依頼書は物件名＋号室、注文書は「現場名」
+function propOf(d,kind){return (kind==='irai'?[d.bukken,roomTxt(d.room)].filter(Boolean).join(' '):String(d.genba||'')).trim()}
+const vendorOf=d=>String(d.to||'').trim();
 function firstLine(d,kind){if(kind==='irai')return(String(d.content||'').split('\n').find(s=>s.trim())||'').trim();return(d.items||[]).map(i=>i.name).filter(Boolean).join('、')}
-function docRow(d,kind,mode){
-  const m=S.master.find(x=>x.id===d.masterId);
-  const head=mode==='vendor'?docTitle(d,kind):(d.to?d.to+' '+d.honor:'宛先未入力');
-  const sub=[jpShort(d.date),'No.'+d.no+(d.ver>1?' '+verText(d):''),mode==='vendor'?'':docTitle(d,kind)].filter(Boolean).join('・');
-  return `<button class="drow${d.replacedBy?' old':''}" data-open="${kind}:${d.id}"><b class="dr-h">${esc(head)}</b><span class="status ${stCls(d)}">${esc(stLabel(d))}</span><span class="dr-s">${esc(sub)}</span>${firstLine(d,kind)?`<span class="dr-c">${esc(firstLine(d,kind))}</span>`:''}</button>`;
-}
-function bindOpen(root){(root||view).querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{const [k,id]=b.dataset.open.split(':');openDoc(k,id)})}
-function openDoc(kind,id){ui.doc=kind;ui[kind+'Id']=id;ui.flash='';render();window.scrollTo(0,0)}
+function openDoc(kind,id){ui.tab=kind;ui.doc=kind;ui[kind+'Id']=id;ui.flash='';ui.hist=null;render();window.scrollTo(0,0)}
 function closeDoc(){ui.doc=null;render();window.scrollTo(0,0)}
-function goProp(mid,psub){ui.tab='bukken';ui.doc=null;if(ui.mid!==mid)ui.pv='';ui.mid=mid;ui.psub=psub||ui.psub||'irai';render();window.scrollTo(0,0)}
+const F=k=>{const f=(ui.f=ui.f||{})[k]||(ui.f[k]={q:'',prop:'',vendor:'',sort:'date',old:false});if(!f.st)f.st='';return f};
 
-/* 物件一覧 */
-function renderPropList(){
-  const none=S.irai.filter(d=>!hasMaster(d)).length+S.shizai.filter(d=>!hasMaster(d)).length;
-  view.innerHTML=`<div class="toolbar">
-    <button class="btn primary big" id="p-new">＋ 物件を登録</button>
-    <label class="field" style="flex:1 1 240px"><span>物件をさがす</span><input id="p-q" type="search" value="${esc(ui.pq||'')}" placeholder="物件名・号室・番号・顧客名・住所"></label>
-  </div>
-  <div class="plist" id="p-list"></div>
-  ${none?`<div style="margin-top:14px"><button class="pcard nolink" data-pm="${NONE}"><b>物件に入っていない書類</b><small>${none}件　書類を開いて物件を選ぶと、その物件に入ります。</small></button></div>`:''}`;
+/* 複製：中身をすべて写し、日付は今日・No.は新しく。保存・送信の記録や版は引き継がない */
+function dupDoc(kind,src){
+  const nd=JSON.parse(JSON.stringify(src));
+  ['driveUrl','folderUrl','sheetUrl','savedFile','savedAt','savedBy','sample','driveFolder','folderId','folderName','replacedBy','prevVer','updatedAt','fromKotei','masterId','anken'].forEach(k=>delete nd[k]);
+  Object.assign(nd,{id:uid(),no:nextNo(kind),date:todayISO(),createdAt:todayISO(),ver:1,status:'下書き',st:{pdf:null,fax:null,paper:null},dupOf:src.no});
+  norm(nd);S[kind].unshift(nd);save();return nd;
+}
+function newBlank(kind){
+  if(kind==='irai')return newIrai();
+  return newShizai();
+}
+
+function renderList(kind){
+  const f=F(kind);const all=S[kind];
+  const visible=all.filter(d=>f.old||!d.replacedBy);
+  const props=[...new Set(visible.map(d=>propOf(d,kind)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ja'));
+  const vends=[...new Set(visible.map(vendorOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ja'));
+  if(f.prop&&!props.includes(f.prop))f.prop='';
+  if(f.vendor&&!vends.includes(f.vendor))f.vendor='';
+  const nm=kind==='irai'?'工事依頼書':'資材注文書';
+  view.innerHTML=`<div class="listtop">
+      <button class="btn primary big" id="l-new">＋ 白紙から作る</button>
+      ${kind==='irai'?'<button class="btn" id="l-imp">工程表から取り込む</button>':''}
+      <span class="hint">似た${kind==='irai'?'依頼書':'注文書'}があれば、一覧の「複製して作る」が早いです。</span>
+    </div>
+    ${kind==='irai'?`<div class="panel form" id="l-impbox" hidden style="margin-bottom:12px">
+      <label class="field"><span>工程表アプリの「発注書アプリへ渡す」でコピーした内容を貼り付けてください</span><textarea id="l-imptext" rows="7" placeholder="【工程表から発注書へ】&#10;宛先：…"></textarea></label>
+      <div class="actions"><button class="btn primary" id="l-impgo">取り込んで依頼書を作る</button><button class="btn" id="l-impcancel">やめる</button><span class="hint" id="l-impmsg"></span></div>
+    </div>`:''}
+    <div class="filters panel">
+      <label class="field f-q"><span>さがす</span><input id="l-q" type="search" value="${esc(f.q)}" placeholder="物件名・発注先・施工内容・No."></label>
+      <label class="field"><span>物件${kind==='shizai'?'（現場名）':''}</span><select id="l-prop"><option value="">すべての物件（${props.length}）</option>${props.map(p=>`<option ${p===f.prop?'selected':''}>${esc(p)}</option>`).join('')}</select></label>
+      <label class="field"><span>発注先</span><select id="l-vendor"><option value="">すべての発注先（${vends.length}）</option>${vends.map(p=>`<option ${p===f.vendor?'selected':''}>${esc(p)}</option>`).join('')}</select></label>
+      <label class="field"><span>状態</span><select id="l-st"><option value="">すべて</option><option value="wip" ${f.st==='wip'?'selected':''}>作成中（${visible.filter(d=>!d.replacedBy&&!d.st.pdf).length}）</option><option value="done" ${f.st==='done'?'selected':''}>作成完了（${visible.filter(d=>!d.replacedBy&&d.st.pdf).length}）</option></select></label>
+      <label class="field"><span>並べ方</span><select id="l-sort"><option value="date" ${f.sort==='date'?'selected':''}>新しい順</option><option value="prop" ${f.sort==='prop'?'selected':''}>物件ごと</option><option value="vendor" ${f.sort==='vendor'?'selected':''}>発注先ごと</option></select></label>
+      <label class="chk"><input type="checkbox" id="l-old" ${f.old?'checked':''}> 差し替え前の版も表示</label>
+    </div>
+    <div id="l-list"></div>`;
   const paint=()=>{
-    const q=(ui.pq||'').trim().toLowerCase();
-    const ms=S.master.filter(m=>!q||[m.no,m.bukken,m.room,m.customer,m.address,propLabel(m)].join(' ').toLowerCase().includes(q));
-    document.getElementById('p-list').innerHTML=ms.map(m=>{
-      const ir=docsOf(m.id,'irai'),sz=docsOf(m.id,'shizai');const un=unsavedOf(ir)+unsavedOf(sz);
-      const last=byDate([...ir,...sz])[0];
-      return `<button class="pcard" data-pm="${m.id}"><b>📁 ${esc(propLabel(m))}</b>
-        <small>${esc([m.no,m.customer].filter(Boolean).join('・')||'顧客名は物件情報で入力')}</small>
-        ${m.address?`<small>${esc(m.address)}</small>`:''}
-        <span class="badges"><span class="status">工事依頼書 ${liveOf(ir)}件</span>${sz.length?`<span class="status">資材注文書 ${liveOf(sz)}件</span>`:''}${un?`<span class="status warn">PDF未保存 ${un}件</span>`:''}${last?`<span class="hint">最終 ${esc(jpShort(last.date))}</span>`:''}</span></button>`}).join('')||`<p class="hint">${q?'見つかりませんでした。':'まだ物件がありません。「＋ 物件を登録」から始めてください。'}</p>`;
-    view.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>goProp(b.dataset.pm,'irai'));
+    const q=f.q.trim().toLowerCase();
+    let ds=byDate(visible.filter(d=>(!f.st||(f.st==='done'?!!d.st.pdf:!d.st.pdf))&&(!f.prop||propOf(d,kind)===f.prop)&&(!f.vendor||vendorOf(d)===f.vendor)&&(!q||[d.no,d.to,propOf(d,kind),d.address,d.content,firstLine(d,kind),d.remarks].join(' ').toLowerCase().includes(q))));
+    const row=d=>{
+      const pn=propOf(d,kind);
+      const head=f.sort==='vendor'?(pn||'物件名なし'):f.sort==='prop'?(vendorOf(d)?d.to+' '+d.honor:'宛先未入力'):[pn||'物件名なし',vendorOf(d)?d.to+' '+d.honor:'宛先未入力'].join('　／　');
+      const sub=[jpShort(d.date),'No.'+d.no+(d.ver>1?' '+verText(d):'')].join('・');
+      return `<div class="lrow${d.replacedBy?' old':''}"><button class="drow" data-open="${d.id}"><b class="dr-h">${esc(head)}</b><span class="status ${stCls(d)}">${esc(stLabel(d))}</span><span class="dr-s">${esc(sub)}</span>${firstLine(d,kind)?`<span class="dr-c">${esc(firstLine(d,kind))}</span>`:''}</button><button class="btn dupbtn" data-dup="${d.id}" title="この${kind==='irai'?'依頼書':'注文書'}を写して新しく作る">複製して<br>作る</button></div>`;
+    };
+    let html='';
+    if(!ds.length)html=`<p class="hint">${all.length?'条件に合う'+nm+'はありません。':'まだ'+nm+'はありません。「＋ 白紙から作る」から始めてください。'}</p>`;
+    else if(f.sort==='date')html=`<div class="dlist">${ds.map(row).join('')}</div>`;
+    else{
+      const key=f.sort==='prop'?d=>propOf(d,kind)||'（物件名なし）':d=>vendorOf(d)||'（宛先未入力）';
+      const g=new Map();ds.forEach(d=>{const k=key(d);if(!g.has(k))g.set(k,[]);g.get(k).push(d)});
+      html=[...g.entries()].map(([k,a])=>`<div class="grp-h"><b>${f.sort==='prop'?'🏠 ':'🔧 '}${esc(k)}</b><span class="hint">${liveOf(a)}件${unsavedOf(a)?'・作成中 '+unsavedOf(a)+'件':''}</span></div><div class="dlist">${a.map(row).join('')}</div>`).join('');
+    }
+    const box=document.getElementById('l-list');box.innerHTML=`<p class="hint" style="margin:8px 0 6px">${ds.length}件</p>`+html;
+    box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openDoc(kind,b.dataset.open));
+    box.querySelectorAll('[data-dup]').forEach(b=>b.onclick=()=>{const src=S[kind].find(x=>x.id===b.dataset.dup);if(!src)return;const nd=dupDoc(kind,src);ui.flash=`No.${src.no} を複製しました。変わるところ（施工日時など）を直して保存してください。`;ui.doc=kind;ui[kind+'Id']=nd.id;ui.hist=null;render();window.scrollTo(0,0)});
   };
   paint();
-  document.getElementById('p-q').oninput=e=>{ui.pq=e.target.value;paint()};
-  document.getElementById('p-new').onclick=()=>{const nm={id:uid(),no:nextMasterNo(),customer:'',bukken:'',room:'',address:'',keyType:S.lists.keys[0]||'',keyNo:'',parking:'',memo:'',works:[]};S.master.unshift(nm);save();goProp(nm.id,'info')};
-}
-
-/* 物件（依頼書一覧＋新規作成／注文書／物件情報） */
-function renderProp(){
-  const none=ui.mid===NONE;
-  const m=none?null:S.master.find(x=>x.id===ui.mid);
-  if(!none&&!m){ui.mid=null;return render()}
-  const ir=docsOf(ui.mid,'irai'),sz=docsOf(ui.mid,'shizai');
-  let sub=ui.psub||'irai';if(none&&sub==='info')sub='irai';
-  const tabs=[['irai','工事依頼書（'+liveOf(ir)+'）'],['shizai','資材注文書（'+liveOf(sz)+'）']];if(m)tabs.push(['info','物件情報']);
-  view.innerHTML=`<div class="backbar"><button class="btn" id="p-back">← 物件一覧</button>
-    <div class="bb-t"><b class="bb-big">${none?'物件に入っていない書類':'📁 '+esc(propLabel(m))}</b><small>${m?esc([m.no,m.customer,m.address].filter(Boolean).join('・')||'物件情報を入力してください'):'書類を開いて「この書類の物件を選ぶ」で物件に入れられます。'}</small></div></div>
-  <nav class="tabs sub" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-psub="${k}" aria-selected="${k===sub}">${l}</button>`).join('')}</nav>
-  <div id="p-body"></div>`;
-  document.getElementById('p-back').onclick=()=>{ui.mid=null;ui.pv='';render();window.scrollTo(0,0)};
-  view.querySelectorAll('[data-psub]').forEach(b=>b.onclick=()=>{ui.psub=b.dataset.psub;render()});
-  const body=document.getElementById('p-body');
-  if(sub==='info')return renderPropInfo(m,body);
-  const kind=sub;const docs=kind==='irai'?ir:sz;
-  // 発注先で絞り込み
-  const vs={};docs.forEach(d=>{if(!d.replacedBy||ui.showOld){const v=String(d.to||'').trim()||'（宛先未入力）';vs[v]=(vs[v]||0)+1}});
-  if(ui.pv&&!vs[ui.pv])ui.pv='';
-  const shown=byDate(docs.filter(d=>(ui.showOld||!d.replacedBy)&&(!ui.pv||(String(d.to||'').trim()||'（宛先未入力）')===ui.pv)));
-  const vkeys=Object.keys(vs);
-  const make=m?(kind==='irai'?`<div class="panel newbox">
-      <span class="nb-t">新しい工事依頼書を作る<small class="hint">　物件名・住所・鍵・パーキングが入ります</small></span>
-      ${m.works.map((w,i)=>`<button class="btn w" data-nw="${i}">＋ ${esc(w.name||'（工事名未入力）')}${w.vendor?'（'+esc(w.vendor)+'）':''}</button>`).join('')}
-      <button class="btn" data-nw="blank">＋ 白紙で作る</button>
-      <button class="btn" id="p-imp">工程表から取り込む</button>
-      ${m.works.length?'':'<span class="hint">よく頼む工事は「物件情報・工事」に登録すると、ここからすぐ作れます。</span>'}
-    </div>
-    <div class="panel form" id="p-impbox" hidden style="margin-bottom:12px">
-      <label class="field"><span>工程表アプリの「発注書アプリへ渡す」でコピーした内容を貼り付けてください</span><textarea id="p-imptext" rows="7" placeholder="【工程表から発注書へ】&#10;宛先：…"></textarea></label>
-      <div class="actions"><button class="btn primary" id="p-impgo">取り込んで依頼書を作る</button><button class="btn" id="p-impcancel">やめる</button><span class="hint" id="p-impmsg"></span></div>
-    </div>`:`<div class="panel newbox"><button class="btn w" data-ns="1">＋ この物件の資材注文書を作る</button></div>`):'';
-  body.innerHTML=make+`
-    <div class="listhead"><h3>${kind==='irai'?'この物件の工事依頼書':'この物件の資材注文書'}</h3>
-      <label class="hint" style="display:flex;gap:6px;align-items:center;margin-left:auto"><input type="checkbox" id="p-old" ${ui.showOld?'checked':''}> 差し替え前の版も表示</label></div>
-    ${vkeys.length>1?`<div class="vchips" role="group" aria-label="発注先で絞り込む"><span class="hint">発注先：</span><button class="vchip" data-pv="" aria-pressed="${!ui.pv}">すべて（${docs.filter(d=>ui.showOld||!d.replacedBy).length}）</button>${vkeys.map(v=>`<button class="vchip" data-pv="${esc(v)}" aria-pressed="${ui.pv===v}">${esc(v)}（${vs[v]}）</button>`).join('')}</div>`:''}
-    <div class="dlist">${shown.map(d=>docRow(d,kind,'prop')).join('')||`<p class="hint">${kind==='irai'?'まだ工事依頼書はありません。上のボタンから作れます。':'まだ資材注文書はありません。'}</p>`}</div>`;
-  bindOpen(body);
-  body.querySelectorAll('[data-pv]').forEach(b=>b.onclick=()=>{ui.pv=b.dataset.pv;render()});
-  document.getElementById('p-old').onchange=e=>{ui.showOld=e.target.checked;render()};
-  if(!m)return;
-  body.querySelectorAll('[data-nw]').forEach(b=>b.onclick=()=>{const w=b.dataset.nw==='blank'?null:m.works[+b.dataset.nw];openDoc('irai',iraiFromMaster(m,w).id)});
-  body.querySelectorAll('[data-ns]').forEach(b=>b.onclick=()=>openDoc('shizai',shizaiFromMaster(m).id));
   const g=id=>document.getElementById(id);
-  if(g('p-imp')){
-    g('p-imp').onclick=()=>{g('p-impbox').hidden=false;g('p-imptext').focus()};
-    g('p-impcancel').onclick=()=>{g('p-impbox').hidden=true};
-    g('p-impgo').onclick=()=>{
-      const txt=g('p-imptext').value;const t={};
+  g('l-q').oninput=e=>{f.q=e.target.value;paint()};
+  g('l-prop').onchange=e=>{f.prop=e.target.value;saveNav();paint()};
+  g('l-vendor').onchange=e=>{f.vendor=e.target.value;saveNav();paint()};
+  g('l-st').onchange=e=>{f.st=e.target.value;saveNav();paint()};
+  g('l-sort').onchange=e=>{f.sort=e.target.value;saveNav();paint()};
+  g('l-old').onchange=e=>{f.old=e.target.checked;render()};
+  g('l-new').onclick=()=>openDoc(kind,newBlank(kind).id);
+  if(kind==='irai'){
+    g('l-imp').onclick=()=>{g('l-impbox').hidden=false;g('l-imptext').focus()};
+    g('l-impcancel').onclick=()=>{g('l-impbox').hidden=true};
+    g('l-impgo').onclick=()=>{
+      const txt=g('l-imptext').value;const t={};
       txt.split(/\r?\n/).forEach(l=>{const i=l.indexOf('：');if(i>0)t[l.slice(0,i).trim()]=l.slice(i+1).trim()});
-      if(!txt.includes('工程表から発注書へ')||!t['物件名']&&!t['施工内容']){g('p-impmsg').textContent='工程表アプリからコピーした内容が見つかりません。もう一度コピーして貼り付けてください。';return}
-      const nd=iraiFromMaster(m,null);
-      Object.assign(nd,{to:t['宛先']||'',datetime:t['施工日時']||'',content:(t['施工内容']||'').split(' / ').join('\n'),fromKotei:true});
-      if(t['物件名'])nd.bukken=t['物件名'];if(t['号室'])nd.room=t['号室'];if(t['住所'])nd.address=t['住所'];
-      save();openDoc('irai',nd.id);
+      if(!txt.includes('工程表から発注書へ')||!t['物件名']&&!t['施工内容']){g('l-impmsg').textContent='工程表アプリからコピーした内容が見つかりません。もう一度コピーして貼り付けてください。';return}
+      const nd=newIrai({to:t['宛先']||'',bukken:t['物件名']||'',room:t['号室']||'',address:t['住所']||'',datetime:t['施工日時']||'',content:(t['施工内容']||'').split(' / ').join('\n'),fromKotei:true});
+      fillFromPast(nd,'irai',true);save();openDoc('irai',nd.id);
     };
   }
 }
-function renderPropInfo(m,body){
-  const n=docsOf(m.id,'irai').length+docsOf(m.id,'shizai').length;
-  const f=(k,l,ph)=>`<label class="field"><span>${l}</span><input data-m="${k}" value="${esc(m[k])}" placeholder="${ph||''}"></label>`;
-  body.innerHTML=`<div class="panel form" id="m-form">
-      <h3 style="margin:0;font-size:15px">物件情報</h3>
-      <div class="g3">${f('bukken','物件名','例：サンプル荘')}${f('room','号室','例：101')}<span></span></div>
-      ${f('address','住所','例：名古屋市〇〇区〇〇町1丁目2-3')}
-      <div class="mapbox">
-        <div class="mapframe" id="m-mapframe"></div>
-        <div class="actions"><a class="btn" id="m-maplink" target="_blank" rel="noopener">Googleマップで開く</a><button class="btn" id="m-here">今いる場所をピンにする</button><button class="btn" id="m-reset">住所の位置に戻す</button></div>
-        <label class="field"><span>ピンの位置を直す（ずれているときだけ）：緯度,経度 または Googleマップのリンク</span><input data-m="mapPos" value="${esc(m.mapPos||'')}" placeholder="空欄なら住所の位置を使います"></label>
-        <p class="hint" style="margin:0">Googleマップで正しい場所を長押し（パソコンは右クリック）すると「35.17, 136.88」のような数字が出ます。それをコピーして上に貼り付けてください。現場にいるときは「今いる場所をピンにする」でも直せます。</p>
-        <p class="hint" style="margin:0" id="m-mapmsg"></p>
-      </div>
-      <div class="g2">
-        <label class="field"><span>鍵保管場所</span><select data-m="keyType">${S.lists.keys.map(k=>`<option ${k===m.keyType?'selected':''}>${esc(k)}</option>`).join('')}${m.keyType&&!S.lists.keys.includes(m.keyType)?`<option selected>${esc(m.keyType)}</option>`:''}</select></label>
-        ${f('keyNo','番号・補足','例：0937')}
-      </div>
-      ${f('parking','指定パーキング','例：〇〇コインパーキング')}
-      <div class="g2">${f('customer','顧客名（元請・オーナー）')}${f('no','管理番号','例：2026-001')}</div>
-      <label class="field"><span>メモ（発注書には出ません）</span><textarea data-m="memo" rows="2">${esc(m.memo)}</textarea></label>
-      <div class="fname">ドライブの保存先フォルダ：${esc(APP_FOLDER)} ／ <b id="m-folder">${esc(masterFolder(m)||'（物件名を入力）')}</b></div>
-      <h3 style="margin:8px 0 0;font-size:15px">よく頼む工事（依頼書のひな形）</h3>
-      <p class="hint" style="margin:0">ここに登録した工事は、依頼書の一覧からボタン1つで作れます。</p>
-      <datalist id="m-vendors">${S.lists.vendors.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
-      ${m.works.map((w,i)=>`<div class="work">
-        <div class="g2"><label class="field"><span>工事名</span><input data-w="${i}" data-wf="name" value="${esc(w.name)}" placeholder="例：洗面所 内装"></label>
-        <label class="field"><span>発注先（業者）</span><input data-w="${i}" data-wf="vendor" list="m-vendors" value="${esc(w.vendor)}"></label></div>
-        <label class="field"><span>施工内容（依頼書にそのまま入ります。金額も書けます）</span><textarea data-w="${i}" data-wf="content" rows="3">${esc(w.content)}</textarea></label>
-        <div class="actions"><button class="btn primary" data-wirai="${i}">この工事で依頼書を作る</button><button class="btn danger" data-wdel="${i}">この工事を削除</button></div>
-      </div>`).join('')}
-      <div class="actions"><button class="btn" id="m-addw">＋ 工事を追加</button></div>
-      <p class="hint" style="margin:4px 0 0">ここを書き換えても、作成済みの依頼書は変わりません（作った時点の内容で残ります）。</p>
-      <div class="actions" id="m-delbox"><button class="btn danger" id="m-del">この物件を削除</button></div>
-    </div>`;
-  const g=id=>document.getElementById(id);
-  const fo=()=>{const el=g('m-folder');if(el)el.textContent=masterFolder(m)||'（物件名を入力）'};
-  let mapT=null,lastEmb='';
-  const paintMap=()=>{const u=mapUrlOf(m),em=mapEmbedOf(m);const a=g('m-maplink');if(a){if(u){a.href=u;a.removeAttribute('aria-disabled');a.style.pointerEvents=''}else{a.removeAttribute('href');a.setAttribute('aria-disabled','true');a.style.pointerEvents='none'}}
-    const fr=g('m-mapframe');if(!fr)return;if(em===lastEmb)return;lastEmb=em;
-    fr.innerHTML=em?`<iframe src="${esc(em)}" title="地図" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>`:'<p class="hint" style="margin:0;padding:24px;text-align:center">住所を入れると地図が出ます。</p>';
-    const pm=g('m-mapmsg');if(pm){const pos=String(m.mapPos||'').trim();pm.textContent=pos&&!coordOf(pos)?(isHttps(pos)?'リンクで地図を開きます（このリンクからは地図の表示位置を読み取れないため、上の地図は住所の位置です）。':'緯度,経度 か Googleマップのリンクを入れてください。'):''}};
-  paintMap();
-  const upd=e=>{const el=e.target;if(el.dataset.m){m[el.dataset.m]=el.value;fo();if(el.dataset.m==='address'||el.dataset.m==='mapPos'){clearTimeout(mapT);mapT=setTimeout(paintMap,700)}}else if(el.dataset.wf){m.works[el.dataset.w][el.dataset.wf]=el.value}else return;save()};
-  g('m-form').addEventListener('input',upd);g('m-form').addEventListener('change',upd);
-  const setPos=v=>{m.mapPos=v;const i=view.querySelector('[data-m="mapPos"]');if(i)i.value=v;save();paintMap()};
-  g('m-reset').onclick=()=>setPos('');
-  g('m-here').onclick=()=>{const pm=g('m-mapmsg');if(!navigator.geolocation){pm.textContent='この端末では現在地を使えません。';return}pm.textContent='現在地を調べています…';
-    navigator.geolocation.getCurrentPosition(p=>{setPos(p.coords.latitude.toFixed(6)+','+p.coords.longitude.toFixed(6));const x=g('m-mapmsg');if(x)x.textContent='今いる場所をピンにしました（誤差 約'+Math.round(p.coords.accuracy)+'m）。'},
-      er=>{const x=g('m-mapmsg');if(x)x.textContent='現在地を取れませんでした'+(er&&er.code===1?'（位置情報の利用を許可してください）':'')+'。'},{enableHighAccuracy:true,timeout:15000})};
-  g('m-addw').onclick=()=>{m.works.push({id:uid(),name:'',vendor:'',content:''});save();render()};
-  body.querySelectorAll('[data-wdel]').forEach(b=>b.onclick=()=>{m.works.splice(+b.dataset.wdel,1);save();render()});
-  body.querySelectorAll('[data-wirai]').forEach(b=>b.onclick=()=>{ui.psub='irai';openDoc('irai',iraiFromMaster(m,m.works[+b.dataset.wirai]).id)});
-  g('m-del').onclick=()=>{
-    if(n){g('m-delbox').innerHTML=`<span class="hint">この物件には書類が${n}件あるため削除できません。先に書類を削除してください。</span>`;return}
-    g('m-delbox').innerHTML='<span>この物件を削除しますか？</span><button class="btn danger" id="m-yes">削除する</button><button class="btn" id="m-no">やめる</button>';
-    g('m-no').onclick=render;g('m-yes').onclick=()=>{S.master=S.master.filter(x=>x!==m);ui.mid=null;save();render()};
-  };
+
+/* 物件名・宛先を入れたら、前に同じ物件・同じ宛先で作った書類から空いている欄を埋める */
+// 過去に入れた値の候補（選んでも、新しく打ってもよい）
+function pastVals(kind,k,extra){return [...new Set([...(extra||[]),...byDate(S[kind]).map(x=>String(x[k]==null?'':x[k]).trim())].filter(Boolean))].slice(0,200)}
+const dlist=(id,vals)=>`<datalist id="${id}">${vals.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`;
+function fillFromPast(d,kind,quiet){
+  const filled=[];
+  const others=byDate(S[kind].filter(x=>x!==d));
+  const pn=propOf(d,kind);
+  if(kind==='irai'&&d.bukken){
+    const same=x=>String(x.bukken||'').replace(/\s/g,'')===String(d.bukken).replace(/\s/g,'')&&(!d.room||roomTxt(x.room)===roomTxt(d.room));
+    const p=others.find(same);
+    if(p){[['address','住所'],['mapPos','地図の位置'],['keyNo','鍵の番号'],['parking','指定パーキング']].forEach(([k,l])=>{if(!String(d[k]||'').trim()&&String(p[k]||'').trim()){d[k]=p[k];filled.push(l)}});
+      if(p.keyType&&d.keyNo===p.keyNo&&d.keyType!==p.keyType){d.keyType=p.keyType}
+      if(!d.room&&p.room){d.room=p.room;filled.push('号室')}}
+  }
+  if(d.to){
+    const v=others.find(x=>vendorOf(x)===vendorOf(d));
+    if(v){if(v.honor&&d.honor!==v.honor){d.honor=v.honor}if(!d.faxTo&&v.faxTo){d.faxTo=v.faxTo;filled.push('FAX番号')}}
+  }
+  return filled;
 }
 
-/* 発注先（下請け・仕入先）ごと */
-const vkey=d=>String(d.to||'').trim();
-function vendorList(){
-  const map=new Map();
-  const add=n=>{n=String(n||'').trim();if(!n)return null;if(!map.has(n))map.set(n,{name:n,irai:[],shizai:[]});return map.get(n)};
-  S.irai.forEach(d=>{const v=add(d.to);if(v)v.irai.push(d)});
-  S.shizai.forEach(d=>{const v=add(d.to);if(v)v.shizai.push(d)});
-  (S.lists.vendors||[]).forEach(add);
-  const arr=[...map.values()];arr.forEach(v=>{v.last=(byDate([...v.irai,...v.shizai])[0]||{}).date||''});
-  return arr.sort((a,b)=>b.last.localeCompare(a.last));
-}
-function renderVendor(){
-  if(ui.vname)return renderVendorDocs();
-  view.innerHTML=`<div class="toolbar"><label class="field" style="flex:1 1 240px"><span>発注先をさがす</span><input id="v-q" type="search" value="${esc(ui.vq||'')}" placeholder="業者名"></label></div>
-  <p class="hint" style="margin:0 0 8px">業者を選ぶと、その業者に出した依頼書・注文書を物件ごとに確認できます。業者の候補は「設定」で増やせます。</p>
-  <div class="plist" id="v-list"></div>`;
-  const paint=()=>{
-    const q=(ui.vq||'').trim().toLowerCase();
-    document.getElementById('v-list').innerHTML=vendorList().filter(v=>!q||v.name.toLowerCase().includes(q)).map(v=>{
-      const all=[...v.irai,...v.shizai];const props=new Set(all.filter(hasMaster).map(d=>d.masterId)).size;const un=unsavedOf(all);
-      return `<button class="pcard" data-vn="${esc(v.name)}"><b>${esc(v.name)}</b>
-      <span class="badges">${v.irai.length?`<span class="status">工事依頼書 ${liveOf(v.irai)}件</span>`:''}${v.shizai.length?`<span class="status">資材注文書 ${liveOf(v.shizai)}件</span>`:''}${all.length?`<span class="hint">${props}物件</span>`:'<span class="hint">書類なし</span>'}${un?`<span class="status warn">PDF未保存 ${un}件</span>`:''}${v.last?`<span class="hint">最終 ${esc(jpShort(v.last))}</span>`:''}</span></button>`}).join('')||'<p class="hint">見つかりませんでした。</p>';
-    view.querySelectorAll('[data-vn]').forEach(b=>b.onclick=()=>{ui.vname=b.dataset.vn;render();window.scrollTo(0,0)});
-  };
-  paint();
-  document.getElementById('v-q').oninput=e=>{ui.vq=e.target.value;paint()};
-}
-function renderVendorDocs(){
-  const name=ui.vname;
-  const docs=[...S.irai.map(d=>({d,k:'irai'})),...S.shizai.map(d=>({d,k:'shizai'}))].filter(x=>vkey(x.d)===name);
-  const shown=docs.filter(x=>ui.showOld||!x.d.replacedBy);
-  const groups=new Map();
-  shown.forEach(x=>{const id=hasMaster(x.d)?x.d.masterId:NONE;if(!groups.has(id))groups.set(id,[]);groups.get(id).push(x)});
-  const gs=[...groups.entries()].map(([id,a])=>({id,a:a.sort((x,y)=>(y.d.date||'').localeCompare(x.d.date||''))})).sort((x,y)=>(y.a[0].d.date||'').localeCompare(x.a[0].d.date||''));
-  const un=unsavedOf(docs.map(x=>x.d));
-  view.innerHTML=`<div class="backbar"><button class="btn" id="v-back">← 発注先一覧</button>
-    <div class="bb-t"><b class="bb-big">${esc(name)}</b><small>${liveOf(docs.map(x=>x.d))}件・${gs.filter(g=>g.id!==NONE).length}物件${un?'・PDF未保存 '+un+'件':''}</small></div></div>
-  <div class="listhead"><h3>物件ごとの書類</h3><label class="hint" style="display:flex;gap:6px;align-items:center;margin-left:auto"><input type="checkbox" id="v-old" ${ui.showOld?'checked':''}> 差し替え前の版も表示</label></div>
-  ${gs.map(g=>{const m=S.master.find(x=>x.id===g.id);return `<div class="grp-h"><b>${m?'📁 '+esc(propLabel(m)):'物件に入っていない書類'}</b>${m?`<button class="btn small" data-gp="${m.id}">物件を開く</button>`:''}</div><div class="dlist">${g.a.map(x=>docRow(x.d,x.k,'vendor')).join('')}</div>`}).join('')||'<p class="hint">この業者あての書類はまだありません。</p>'}`;
-  bindOpen();
-  document.getElementById('v-back').onclick=()=>{ui.vname=null;render();window.scrollTo(0,0)};
-  document.getElementById('v-old').onchange=e=>{ui.showOld=e.target.checked;render()};
-  view.querySelectorAll('[data-gp]').forEach(b=>b.onclick=()=>{ui.pv=name;ui.tab='bukken';ui.mid=b.dataset.gp;ui.psub='irai';ui.doc=null;render();window.scrollTo(0,0)});
-}
-
-/* 書類画面の上部（戻る・物件・状態） */
+/* 書類画面の上部（戻る・複製・状態） */
 function docHead(d,kind){
-  const m=hasMaster(d)?S.master.find(x=>x.id===d.masterId):null;
-  const back=ui.tab==='vendor'&&ui.vname?ui.vname+' の書類':(m?propLabel(m):'物件')+' の'+(kind==='irai'?'依頼書':'注文書')+'一覧';
-  return `<div class="backbar"><button class="btn" id="d-back">← ${esc(back)}</button>
-    <div class="bb-t"><b>${esc(docTitle(d,kind))}　No.${esc(d.no)}${d.ver>1?' '+esc(verText(d)):''}</b><small>${m?'📁 '+esc(propLabel(m)):'物件未設定'}${d.fromKotei?'・工程表から取り込み':''}</small></div>
+  const nm=kind==='irai'?'依頼書':'注文書';
+  return `<div class="backbar"><button class="btn" id="d-back">← ${nm}の一覧</button>
+    <div class="bb-t"><b>${esc(docTitle(d,kind))}　No.${esc(d.no)}${d.ver>1?' '+esc(verText(d)):''}</b><small>${esc([propOf(d,kind),d.to].filter(Boolean).join('　／　')||'物件名・宛先を入力してください')}${d.dupOf?'・No.'+esc(d.dupOf)+' から複製':''}${d.fromKotei?'・工程表から取り込み':''}</small></div>
+    <button class="btn" id="d-dup">複製して新しく作る</button>
     <span class="status ${stCls(d)}">${esc(stLabel(d))}</span></div>
-  ${m?'':`<div class="panel form" style="margin-bottom:12px"><label class="field"><span>この書類の物件を選ぶ</span><select id="d-prop"><option value="">（選んでください）</option>${S.master.map(x=>`<option value="${x.id}">${esc(propFull(x))}</option>`).join('')}</select></label></div>`}`;
+    ${ui.flash&&!d.st.pdf?`<div class="note" style="margin-bottom:12px" id="d-flash">${esc(ui.flash)}</div>`:''}${(!d.st.pdf&&(ui.flash=''))||''}`;
 }
-function bindDocHead(d){
-  document.getElementById('d-back').onclick=()=>{if(ui.tab==='bukken'&&hasMaster(d))ui.mid=d.masterId;closeDoc()};
-  const s=document.getElementById('d-prop');
-  if(s)s.onchange=e=>{const m=S.master.find(x=>x.id===e.target.value);if(!m)return;d.masterId=m.id;if(!d.st.pdf&&!d.anken)d.anken=masterFolder(m);save();if(ui.tab==='bukken')ui.mid=m.id;render()};
+function bindDocHead(d,kind){
+  document.getElementById('d-back').onclick=closeDoc;
+  document.getElementById('d-dup').onclick=()=>{const nd=dupDoc(kind,d);ui.flash=`No.${d.no} を複製しました。変わるところ（施工日時など）を直して保存してください。`;ui.doc=kind;ui[kind+'Id']=nd.id;ui.hist=null;render();window.scrollTo(0,0)};
+  // 物件名・宛先を入れ終えたら、前回の内容で空いている欄を埋める
+  const form=document.getElementById(kind==='irai'?'i-form':'s-form');
+  if(form&&!d.st.pdf)form.addEventListener('change',e=>{const k=e.target.dataset.k;if(k!=='bukken'&&k!=='room'&&k!=='to'&&k!=='genba')return;
+    const got=fillFromPast(d,kind);if(!got.length)return;save();ui.flash='前回の内容から「'+got.join('・')+'」を入れました。違う場合は直してください。';
+    const y=window.scrollY;render();window.scrollTo(0,y)});
 }
-function deleteDoc(kind,d){S[kind]=S[kind].filter(x=>x!==d);S[kind].forEach(x=>{if(x.replacedBy===d.id)delete x.replacedBy});ui[kind+'Id']=null;save();if(ui.tab==='bukken'&&hasMaster(d))ui.mid=d.masterId;closeDoc()}
+function deleteDoc(kind,d){S[kind]=S[kind].filter(x=>x!==d);S[kind].forEach(x=>{if(x.replacedBy===d.id)delete x.replacedBy});ui[kind+'Id']=null;save();closeDoc()}
 
-/* 以前の版のデータを物件につなぐ（1回だけ） */
-function linkDocs(){
-  if(S.linkedV2)return;
-  const same=(a,b)=>String(a||'').replace(/\s+/g,'')===String(b||'').replace(/\s+/g,'');
-  const find=d=>S.master.find(m=>(d.anken&&d.anken===masterFolder(m))||(d.bukken&&same(d.bukken,m.bukken)&&same(String(d.room||'').replace(/号室$/,''),String(m.room||'').replace(/号室$/,''))));
-  S.irai.slice().reverse().forEach(d=>{
-    if(hasMaster(d))return;
-    let m=find(d);
-    if(!m&&String(d.bukken||'').trim()){m={id:uid(),no:'',customer:'',bukken:d.bukken,room:String(d.room||'').replace(/号室$/,''),address:d.address||'',keyType:d.keyType||'',keyNo:d.keyNo||'',parking:d.parking||'',memo:'以前に作った依頼書から自動で登録しました。',works:[]};S.master.push(m)}
-    if(m)d.masterId=m.id;
-  });
-  S.shizai.forEach(d=>{if(hasMaster(d))return;const m=d.anken&&S.master.find(x=>x.anken===d.anken||masterFolder(x)===d.anken);if(m)d.masterId=m.id});
-  S.linkedV2=true;save();
+/* 以前の版の注文書には「現場名」が無いので、物件から入れておく（1回だけ） */
+function upgradeDocs(){
+  S.shizai.forEach(d=>{if(d.genba==null){const m=hasMaster(d)?S.master.find(x=>x.id===d.masterId):null;d.genba=m?propLabel(m):String((d.items&&d.items[0]&&d.items[0].note)||'').trim()}});
 }
 
 const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/[,，円¥\s]/g,'').replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)));return isFinite(n)?n:null};
@@ -1379,19 +1318,22 @@ function renderIrai(){
         <label class="field"><span>敬称</span><select data-k="honor"><option ${d.honor==='御中'?'selected':''}>御中</option><option ${d.honor==='様'?'selected':''}>様</option></select></label>
         <span></span>
       </div>
-      <datalist id="i-vendors">${S.lists.vendors.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
+      <datalist id="i-vendors">${[...new Set([...S.lists.vendors,...S.irai.map(vendorOf)].filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
+      ${['room','address','keyNo','datetime','parking'].map(k=>dlist('i-dl-'+k,pastVals('irai',k))).join('')}${dlist('dl-faxTo',pastVals('irai','faxTo').concat(pastVals('shizai','faxTo')))}
+      <datalist id="i-props">${[...new Set(S.irai.map(x=>String(x.bukken||'').trim()).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
       <div class="g3">
-        <label class="field"><span>物件名</span><input data-k="bukken" value="${esc(d.bukken)}"></label>
-        <label class="field"><span>号室</span><input data-k="room" value="${esc(d.room)}"></label>
+        <label class="field"><span>物件名</span><input data-k="bukken" list="i-props" value="${esc(d.bukken)}" placeholder="前に使った物件は候補に出ます"></label>
+        <label class="field"><span>号室</span><input data-k="room" list="i-dl-room" value="${esc(d.room)}"></label>
         <span></span>
       </div>
-      <label class="field"><span>住所</span><input data-k="address" value="${esc(d.address)}"></label>
-      <label class="field"><span>地図の位置（空欄なら住所で地図を開きます。PDFの物件名・住所を押すと地図が開きます）</span><input data-k="mapPos" value="${esc(d.mapPos||'')}" placeholder="例：35.1709,136.8815 またはGoogleマップのリンク"></label>
+      <label class="field"><span>住所</span><input data-k="address" list="i-dl-address" value="${esc(d.address)}"></label>
+      <label class="field"><span>地図の位置（任意。あとで入れても大丈夫です。空欄なら住所で地図を開きます。PDFの住所を押すと地図が開きます）</span><input data-k="mapPos" value="${esc(d.mapPos||'')}" placeholder="例：35.1709,136.8815 またはGoogleマップのリンク"></label>
+      <div class="actions"><a class="btn small" id="i-maplink" target="_blank" rel="noopener">地図で確認</a><button class="btn small" id="i-here">今いる場所にする</button><span class="hint" id="i-mapmsg"></span></div>
       <div class="g2">
         <label class="field"><span>鍵保管場所</span><select data-k="keyType">${S.lists.keys.map(k=>`<option ${k===d.keyType?'selected':''}>${esc(k)}</option>`).join('')}</select></label>
-        <label class="field"><span>番号・補足</span><input data-k="keyNo" value="${esc(d.keyNo)}" placeholder="例：0937"></label>
+        <label class="field"><span>番号・補足</span><input data-k="keyNo" list="i-dl-keyNo" value="${esc(d.keyNo)}" placeholder="例：0937"></label>
       </div>
-      <label class="field"><span>施工日時</span><input data-k="datetime" value="${esc(d.datetime)}" placeholder="例：12月14日(月) 9:00〜"></label>
+      <label class="field"><span>施工日時</span><input data-k="datetime" list="i-dl-datetime" value="${esc(d.datetime)}" placeholder="例：12月14日(月) 9:00〜"></label>
       <label class="field"><span>施工内容（金額もここに書けます。例：エアコン清掃 15,000円×3台）</span><textarea data-k="content" rows="8">${esc(d.content)}</textarea></label>
       <div class="field"><span>金額の明細（任意・単価×数量で表にします）</span>
         <div class="lines">${d.lines.map((l,i)=>`<div class="line">
@@ -1406,7 +1348,7 @@ function renderIrai(){
         <label class="field"><span>合計金額の欄</span><select data-k="totalMode"><option value="none" ${d.totalMode==='none'?'selected':''}>表示しない</option><option value="auto" ${d.totalMode==='auto'?'selected':''}>明細から自動で計算</option><option value="blank" ${d.totalMode==='blank'?'selected':''}>空欄にする（手書き用）</option></select></label>
         <label class="field"><span>金額の表記</span><select data-k="taxMode"><option ${d.taxMode==='税抜'?'selected':''}>税抜</option><option ${d.taxMode==='税込'?'selected':''}>税込</option></select></label>
       </div>
-      <label class="field"><span>指定パーキング</span><input data-k="parking" value="${esc(d.parking)}" placeholder="例：〇〇コインパーキング"></label>
+      <label class="field"><span>指定パーキング</span><input data-k="parking" list="i-dl-parking" value="${esc(d.parking)}" placeholder="例：〇〇コインパーキング"></label>
       <label class="field"><span>注意事項（1行に1つ）</span><textarea data-k="rules" rows="3">${esc(d.rules.join('\n'))}</textarea></label>
       <div class="actions">
         <button class="btn danger" id="i-del">削除</button>
@@ -1417,7 +1359,12 @@ function renderIrai(){
     <div class="paperbox"><div class="paper" id="i-paper"></div></div>
   </div>`;
   paintIrai(d);
-  bindDocHead(d);
+  bindDocHead(d,'irai');
+  const ml=()=>{const a=document.getElementById('i-maplink');if(!a)return;const u=mapUrlOf(d);if(u){a.href=u;a.style.pointerEvents=''}else{a.removeAttribute('href');a.style.pointerEvents='none'}};ml();
+  document.getElementById('i-form').addEventListener('input',e=>{if(e.target.dataset.k==='address'||e.target.dataset.k==='mapPos')setTimeout(ml,0)});
+  document.getElementById('i-here').onclick=()=>{const pm=document.getElementById('i-mapmsg');if(d.st.pdf){pm.textContent='保存済みの書類は変えられません。';return}if(!navigator.geolocation){pm.textContent='この端末では現在地を使えません。';return}pm.textContent='現在地を調べています…';
+    navigator.geolocation.getCurrentPosition(p=>{d.mapPos=p.coords.latitude.toFixed(6)+','+p.coords.longitude.toFixed(6);save();const i=document.querySelector('#i-form [data-k="mapPos"]');if(i)i.value=d.mapPos;paintIrai(d);ml();pm.textContent='今いる場所にしました（誤差 約'+Math.round(p.coords.accuracy)+'m）。'},
+      er=>{pm.textContent='現在地を取れませんでした'+(er&&er.code===1?'（位置情報の利用を許可してください）':'')+'。'},{enableHighAccuracy:true,timeout:15000})};
   document.getElementById('i-form').addEventListener('input',e=>{const el=e.target;if(el.dataset.lf){d.lines[el.dataset.li][el.dataset.lf]=el.value;save();paintIrai(d)}});
   document.getElementById('i-form').addEventListener('click',e=>{const b=e.target.closest('[data-ldel]');if(b){d.lines.splice(+b.dataset.ldel,1);save();renderIrai()}});
   document.getElementById('i-ladd').onclick=()=>{d.lines.push({name:'',price:'',qty:'1',unit:'式'});if(d.totalMode==='none')d.totalMode='auto';save();renderIrai()};
@@ -1443,7 +1390,7 @@ function paintIrai(d){
     ${d.faxTo?`<div class="pfax">FAX ${esc(d.faxTo)}</div>`:''}
     ${d.ver>1?`<div class="pver">【変更】第${d.prevVer||d.ver-1}版（同じNo.）の内容を本書に差し替えます。旧版は破棄してください。</div>`:''}
     <table>
-      <tr><th>物件名</th><td ${mu?`data-map="${esc(mu)}"`:''}>${v(d.bukken,'')}</td><td style="width:90px;white-space:nowrap">${v(d.room,'')} 号室</td></tr>
+      <tr><th>物件名</th><td>${v(d.bukken,'')}</td><td style="width:90px;white-space:nowrap">${v(d.room,'')} 号室</td></tr>
       <tr><th>住所</th><td colspan="2" ${mu?`data-map="${esc(mu)}"`:''}>${v(d.address,'')}${mu?'<span class="maplk">［地図］</span>':''}</td></tr>
       <tr><th>鍵保管場所</th><td colspan="2">${esc(d.keyType)}${d.keyNo?'（'+esc(d.keyNo)+'）':''}</td></tr>
       <tr><th>施工日時</th><td colspan="2">${v(d.datetime,'')}</td></tr>
@@ -1467,10 +1414,14 @@ function renderShizai(){
   <div class="doclayout">
     <div class="panel form" id="s-form">
       <div class="g3">
-        <label class="field"><span>宛先（仕入先）</span><input data-k="to" value="${esc(d.to)}"></label>
+        <label class="field"><span>宛先（仕入先）</span><input data-k="to" list="s-vendors" value="${esc(d.to)}"></label>
         <label class="field"><span>敬称</span><select data-k="honor"><option ${d.honor==='御中'?'selected':''}>御中</option><option ${d.honor==='様'?'selected':''}>様</option></select></label>
         <label class="field"><span>日付</span><input type="date" data-k="date" value="${d.date}"></label>
       </div>
+      <label class="field"><span>現場名（一覧で探すときとドライブのフォルダ名に使います。紙には出ません）</span><input data-k="genba" list="s-genba" value="${esc(d.genba||'')}" placeholder="例：サンプル荘 101号室"></label>
+      <datalist id="s-vendors">${[...new Set([...S.lists.vendors,...S.shizai.map(vendorOf)].filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
+      ${dlist('s-dl-placeNote',pastVals('shizai','placeNote'))}${dlist('dl-faxTo',pastVals('shizai','faxTo').concat(pastVals('irai','faxTo')))}
+      <datalist id="s-genba">${[...new Set([...S.shizai.map(x=>propOf(x,'shizai')),...S.irai.map(x=>propOf(x,'irai'))].filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
       <div class="field"><span>注文資材（資材・数量・納期・現場名/備考）</span>
         <div class="items" id="s-items">${d.items.map((it,i)=>`<div class="item">
           <input data-i="${i}" data-f="name" value="${esc(it.name)}" placeholder="資材名" aria-label="資材名">
@@ -1482,7 +1433,7 @@ function renderShizai(){
       </div>
       <div class="g2">
         <label class="field"><span>納品場所</span><select data-k="place">${S.lists.places.map(x=>`<option ${x===d.place?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
-        <label class="field"><span>納品場所の補足</span><input data-k="placeNote" value="${esc(d.placeNote)}" placeholder="住所・キーボックス番号など"></label>
+        <label class="field"><span>納品場所の補足</span><input data-k="placeNote" list="s-dl-placeNote" value="${esc(d.placeNote)}" placeholder="住所・キーボックス番号など"></label>
       </div>
       <label class="field"><span>備考欄</span><textarea data-k="remarks" rows="3">${esc(d.remarks)}</textarea></label>
       <div class="actions">
@@ -1498,7 +1449,7 @@ function renderShizai(){
   const upd=e=>{const el=e.target;if(el.dataset.k){d[el.dataset.k]=el.value}else if(el.dataset.f){d.items[el.dataset.i][el.dataset.f]=el.value}else return;save();paintShizai(d)};
   f.addEventListener('input',upd);f.addEventListener('change',upd);
   f.addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(b){d.items.splice(+b.dataset.del,1);if(!d.items.length)d.items.push({name:'',qty:'',due:'',note:''});save();renderShizai()}});
-  bindDocHead(d);
+  bindDocHead(d,'shizai');
   document.getElementById('s-add').onclick=()=>{d.items.push({name:'',qty:'',due:'',note:''});save();renderShizai()};
   bindKeep(d,'shizai',renderShizai);lockForm(d,'s-form');
   document.getElementById('s-del').onclick=()=>{
@@ -1537,7 +1488,7 @@ function renderSettei(){
   view.innerHTML=`<div class="settings">
     <div class="panel form"><h3>自社情報（${APP==='kotei'?'工程表の緊急連絡先':'帳票の差出人'}）</h3>${fld('name','会社名')}${fld('address','住所')}<div class="form g2">${fld('tel','TEL')}${fld('fax','FAX')}</div><div class="form g2">${fld('tantou','担当者')}${fld('mobile','担当者の携帯')}</div></div>
     ${APP==='kotei'?ta('vendors','施工業者','1行に1社。工程表の施工業者の候補になります。')+ta('trades','工事内容','工程表の行の候補です。'):ta('vendors','施工業者・仕入先','1行に1社。依頼書・注文書の宛先の候補になります。')+ta('keys','鍵保管場所','依頼書の選択肢です。')+ta('places','納品場所','資材注文書の選択肢です。')+ta('rules','依頼書の注意事項（新規作成時の初期値）','1行に1つ。')}
-    <div class="panel"><h3>Googleドライブ保存</h3><p class="hint" style="margin:0">接続・解除は画面上部の「Googleドライブ」の枠から行います。保存先はログインしたアカウントのマイドライブ「${APP_FOLDER}」フォルダの中の、物件ごとのフォルダです。保存するたびに「日時_工事依頼書_宛先_No.」のPDFとスプレッドシートが残ります。</p></div>
+    <div class="panel"><h3>Googleドライブ保存</h3><p class="hint" style="margin:0">接続・解除は画面上部の「Googleドライブ」の枠から行います。保存先はログインしたアカウントのマイドライブ「${APP_FOLDER}」フォルダの中に、発注書ごとに「日付_【作成中】_発注先_物件名」のフォルダを作ります。作成中は作った日、作成完了（ドライブに保存）すると完了した日と【作成完了】に名前が自動で変わります（第2版なども同じフォルダに入ります）。保存するたびに「日時_工事依頼書_宛先_No.」のPDFとスプレッドシートが残ります。</p></div>
     <div class="panel" style="grid-column:1/-1"><h3>作成中データのバックアップ（日ごと）</h3><p class="hint" style="margin:0 0 6px">接続中は、入力した内容（物件・依頼書・注文書・設定）が自動でドライブの「${APP_FOLDER} ／ ${DATA_FOLDER}」に送られ、同じアカウントのパソコン・スマホで共有されます。あわせて1日ごとにバックアップを残します。前の日の状態に戻したり、古いバックアップを削除したりできます。</p><div id="bk-body">${bkBody()}</div></div>
     <div class="panel"><h3>データ</h3><p class="hint" style="margin:0 0 8px">サンプルに戻すと、物件と書類はすべて消えます。ドライブに接続していると、ほかの端末からも消えます（保存したPDF・スプレッドシートと日ごとのバックアップは残ります）。</p><div class="actions" id="reset-box"><button class="btn danger" id="reset">サンプルに戻す</button></div></div>
   </div>`;
@@ -1546,10 +1497,11 @@ function renderSettei(){
   view.querySelectorAll('[data-l]').forEach(el=>el.oninput=()=>{L[el.dataset.l]=el.value.split('\n').map(s=>s.trim()).filter(Boolean);save()});
   document.getElementById('reset').onclick=()=>{const b=document.getElementById('reset-box');b.innerHTML='<span>本当に戻しますか？</span><button class="btn danger" id="r-yes">戻す</button><button class="btn" id="r-no">やめる</button>';
     document.getElementById('r-no').onclick=()=>renderSettei();
-    document.getElementById('r-yes').onclick=()=>{S=seed();addSampleMaster();normSync();S.irai.forEach(norm);linkDocs();ui.pid=S.projects[0].id;ui.mid=null;ui.doc=null;ui.iraiId=null;ui.shizaiId=null;save();renderSettei()}};
+    document.getElementById('r-yes').onclick=()=>{S=seed();addSampleMaster();normSync();S.irai.forEach(norm);upgradeDocs();ui.pid=S.projects[0].id;ui.mid=null;ui.doc=null;ui.iraiId=null;ui.shizaiId=null;save();renderSettei()}};
 }
 
-normSync();linkDocs();
+normSync();upgradeDocs();
+if(!S.irai.length&&!S.seededV3){const m=S.master[0];if(m){const d=newIrai({sample:true,to:'サンプル内装',bukken:m.bukken,room:m.room,address:m.address,keyType:m.keyType,keyNo:m.keyNo,datetime:'12月14日(月)〜12月15日(火) 9:00〜',content:'洗面所 クロス張替・CF張替\n※既存撤去含む'})}S.seededV3=true;persist()}
 rebaseline();booting=false;
 render();paintLogin();
 })();

@@ -258,6 +258,10 @@ a.btn{text-decoration:none;color:inherit;display:inline-flex;align-items:center}
 .paper .maplk{font-size:.85em;margin-left:6px;color:#555}
 
 /* 一覧・絞り込み・複製 */
+.lrow.pick .drow{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.dupnote{margin:0 0 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input.need{border-color:var(--kari);box-shadow:0 0 0 3px var(--kari-soft)}
+
 .listtop{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:12px}
 .filters{display:grid;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr)) auto;gap:8px 10px;align-items:end;margin-bottom:6px}
 .filters .chk{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);padding-bottom:8px;white-space:nowrap}
@@ -407,6 +411,7 @@ document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.cl
 
 function render(){
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===ui.tab));
+  if(!ui.doc)purgeBlank();
   saveNav();
   if(ui.doc==='irai')return renderIrai();
   if(ui.doc==='shizai')return renderShizai();
@@ -615,6 +620,13 @@ function getToken(){
 async function fetchEmail(){try{const r=await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',{headers:{Authorization:'Bearer '+G.token}});const j=await r.json();G.email=(j.user&&j.user.emailAddress)||G.email;lsg('email',G.email)}catch(e){}
   try{const f=await findOrMakeFolder(APP_FOLDER,'root');G.rootUrl=isHttps(f.webViewLink)?f.webViewLink:''}catch(e){}paintLogin()}
 function signOut(){Object.keys(FOLDERS).forEach(k=>delete FOLDERS[k]);try{if(G.token&&window.google&&google.accounts)google.accounts.oauth2.revoke(G.token,()=>{})}catch(e){}G.token=null;G.exp=0;G.email='';G.rootUrl='';lsg('on','');lsg('email','');paintLogin();render()}
+// 前に接続していたら、画面を最初に触ったとき（と切れたあと次に触ったとき）に自動でつなぎ直す
+let autoAt=0;
+document.addEventListener('pointerdown',e=>{
+  if(!gReady()||!wasOn()||signedIn()||G.pending||Date.now()-autoAt<60000)return;
+  if(e.target.closest&&e.target.closest('#g-in,#g-out'))return;
+  autoAt=Date.now();getToken().then(()=>{paintLogin();syncNow(true)},()=>{});
+},true);
 function connect(){return getToken().then(()=>{paintLogin();render();syncNow(true);return true},e=>{const el=document.getElementById('g-err');if(el)el.textContent=(e&&e.message)||'Googleに接続できませんでした';return false})}
 function paintLogin(){
   const el=document.getElementById('login');if(!el)return;
@@ -985,34 +997,34 @@ async function syncFolders(){
     if(++n>=15)break;
   }
   if(n)save();
+  await runTrash();
 }
 function ankenOf(d,kind){return d.anken||(kind==='irai'?[d.bukken,d.room&&d.room+'号室'].filter(Boolean).join(' '):'')}
 function verText(d){return d.ver>1?'第'+d.ver+'版':''}
 function fileName(d,kind){return [String(d.date||'').replace(/-/g,''),docTitle(d,kind),safe(d.to)||'宛先未入力',d.no+(d.ver>1?'_第'+d.ver+'版':'')].join('_')+'.pdf'}
 function stemOf(d,kind,at){return [String(at||'').slice(0,10).replace(/-/g,'')+'-'+String(at||'').slice(11,16).replace(':',''),docTitle(d,kind),safe(d.to)||'宛先未入力',d.no+(d.ver>1?'_第'+d.ver+'版':'')].join('_')}
-function fnameText(d,kind){return '保存先：'+APP_FOLDER+' ／ '+folderOf(d,kind)+' ／ '+(d.savedFile||stemOf(d,kind,'YYYY-MM-DD hh:mm').replace(/^[^_]*/,'保存した日時'))+(gReady()?'（PDFとスプレッドシート）':'')}
+function fnameText(d,kind){return '保存先：'+APP_FOLDER+' ／ '+folderOf(d,kind)+' ／ '+(d.st.pdf?(d.savedFile||stemOf(d,kind,d.st.pdf)):draftStem(d,kind)+'（作成中は上書き）')+(gReady()&&!sheetOff()?'（PDFとスプレッドシート）':'（PDF）')}
+function draftStem(d,kind){return ['作成中',docTitle(d,kind),safe(d.to)||'宛先未入力',d.no+(d.ver>1?'_第'+d.ver+'版':'')].join('_')}
+const sheetOff=()=>!!(S.lists&&S.lists.sheetOff===true);
 function keepPanel(d,kind){
   const locked=!!d.st.pdf;
   const st=(n,l,c)=>`<li class="${c}">${n} ${l}</li>`;
   const links=`${isHttps(d.driveUrl)?`<a class="btn" href="${esc(d.driveUrl)}" target="_blank" rel="noopener">ドライブのPDFを開く</a>`:''}${isHttps(d.sheetUrl)?`<a class="btn" href="${esc(d.sheetUrl)}" target="_blank" rel="noopener">スプレッドシートを開く</a>`:''}${isHttps(d.folderUrl)?`<a class="btn" href="${esc(d.folderUrl)}" target="_blank" rel="noopener">ドライブのフォルダを開く</a>`:''}`;
+  const dlinks=`${isHttps(d.draftUrl)?`<a class="btn" href="${esc(d.draftUrl)}" target="_blank" rel="noopener">作成中のPDFを開く</a>`:''}${isHttps(d.folderUrl)?`<a class="btn" href="${esc(d.folderUrl)}" target="_blank" rel="noopener">ドライブのフォルダを開く</a>`:''}`;
   return `<div class="keep" id="keep">
-    <h3>確認・保存・送信</h3>
-    <ol class="fsteps">${st('①','入力',locked?'ok':'cur')}${st('②','PDFで確認',locked?'ok':'')}${st('③',gReady()?'作成完了（ドライブに保存）':'作成完了（保存）',locked?'ok':'')}${st('④','LINE・メールで送る',locked&&!d.replacedBy?'cur':'')}</ol>
+    <h3>保存・送信</h3>
+    <ol class="fsteps">${st('①','入力',locked?'ok':'cur')}${st('②',gReady()?'作成完了（ドライブに保存）':'作成完了（保存）',locked?'ok':'')}${st('③','LINE・メールで送る',locked&&!d.replacedBy?'cur':'')}</ol>
     ${d.replacedBy?`<div class="note warn">この書類は新しい版に差し替え済みです。送るのは新しい版にしてください。 <button class="btn" data-keep="gonew">新しい版を開く</button></div>`:''}
-    ${locked?'':`<div class="g2">
-<span></span>
-      <label class="field"><span>宛先FAX番号（書類に印字）</span><input data-k="faxTo" list="dl-faxTo" value="${esc(d.faxTo)}" placeholder="例：052-000-0000"></label>
-    </div>
-`}
+    ${locked?'':`<div class="g2"><label class="field"><span>宛先FAX番号（書類に印字）</span><input data-k="faxTo" list="dl-faxTo" value="${esc(d.faxTo)}" placeholder="例：052-000-0000"></label><span></span></div>`}
     <div class="fname" id="k-fname">${esc(fnameText(d,kind))}</div>
-    ${!locked&&!d.replacedBy?`<button class="btn primary big" data-flow="preview">PDFで確認する</button>`:''}
-    ${locked&&!d.replacedBy?`<div class="actions">${sendButtons()}</div><div class="actions">${links}<button class="btn" data-flow="preview">PDFを見る</button></div>`:(links?`<div class="actions">${links}</div>`:'')}
-    <p class="hint" id="k-msg" style="margin:0">${ui.flash?esc(ui.flash):locked?(d.replacedBy?'':'作成完了です。LINEやメールで送ってください。'):'確認画面で内容を見てから保存します。保存するたびに日時付きで新しく残るので、前に保存したものも消えません。'}</p>
+    ${!locked&&!d.replacedBy?`<div class="actions"><button class="btn primary big" data-flow="complete">作成完了して送る</button>${gReady()?'<button class="btn" data-flow="draft">作成中として保存（上書き）</button>':''}<button class="btn" data-flow="preview">PDFで確認</button></div>${dlinks?`<div class="actions">${dlinks}</div>`:''}`:''}
+    ${locked&&!d.replacedBy?`<div class="actions">${sendButtons()}</div><div class="actions">${links}<button class="btn" data-flow="preview">PDFを見る</button></div>`:(locked&&links?`<div class="actions">${links}</div>`:'')}
+    <p class="hint" id="k-msg" style="margin:0">${ui.flash?esc(ui.flash):locked?(d.replacedBy?'':'作成完了です。LINEやメールで送ってください。'):(gReady()?'「作成中として保存」はドライブの同じファイルに上書きします。「作成完了して送る」を押すと日時付きで残し、そのまま送る画面に進みます。':'「作成完了して送る」でPDFをこの端末に保存し、そのまま送る画面に進みます。')}</p>
     <textarea class="copybox" id="k-box" hidden readonly></textarea>
-    ${locked&&!d.replacedBy?`<div class="actions"><button class="btn" data-keep="rev">内容を変える（第${d.ver+1}版を作る）</button><button class="btn" data-keep="unlock">作成中に戻す</button></div>`:''}
-    ${gReady()?`<details class="hist" id="k-hist" ${ui.histOpen?'open':''}><summary>保存した履歴（いつ保存したか・古いものの削除）</summary><div id="k-histbody">${histBody(d)}</div></details>`:''}
+    ${locked&&!d.replacedBy?`<div class="actions" id="k-fixbox"><button class="btn" data-keep="fix">修正する</button></div>`:''}
+    ${gReady()?`<details class=\"hist\" id="k-hist" ${ui.histOpen?'open':''}><summary>保存した履歴（いつ保存したか・古いものの削除）</summary><div id="k-histbody">${histBody(d)}</div></details>`:''}
   </div>
-  ${!d.replacedBy?`<div class="mbar">${locked?'<button class="btn primary big" data-send="share">LINE・メールで送る</button>':'<button class="btn primary big" data-flow="preview">PDFで確認する</button>'}</div>`:''}`;
+  ${!d.replacedBy?`<div class="mbar">${locked?'<button class="btn primary big" data-send="share">LINE・メールで送る</button>':'<button class="btn primary big" data-flow="complete">作成完了して送る</button>'}</div>`:''}`;
 }
 function sendButtons(){
   return `<button class="btn primary big" data-send="share">LINE・メールで送る（PDF付き）</button><button class="btn" data-send="mail">メールを作る</button><button class="btn" data-send="line">LINEに文面だけ送る</button><button class="btn" data-send="copy">文面をコピー</button><button class="btn" data-send="local">PDFを端末に保存</button><button class="btn" data-send="xlsx">エクセルを端末に保存</button>`;
@@ -1054,14 +1066,14 @@ function bindKeep(d,kind,rerender){
     pv.querySelectorAll('[data-send]').forEach(b=>b.onclick=()=>send(b.dataset.send,b));
   }
   function closePv(){pv.hidden=true;pv.innerHTML='';document.body.style.overflow='';}
-  const pvFoot=()=>d.st.pdf?sendButtons():`<button class="btn" data-pv="close">戻って直す</button>${gReady()?'<button class="btn" data-pv="local">この端末に保存</button>':''}<button class="btn primary big" data-pv="save">${gReady()?'この内容で作成完了（Googleドライブに保存）':'この内容で作成完了（パソコンに保存）'}</button>`;
+  const pvFoot=()=>d.st.pdf?sendButtons():`<button class="btn" data-pv="close">戻って直す</button>${gReady()?'<button class="btn" data-pv="local">この端末に保存</button>':''}<button class="btn primary big" data-pv="save">${gReady()?'この内容で作成完了して送る（ドライブに保存）':'この内容で作成完了して送る（パソコンに保存）'}</button>`;
   const pvMsg=t=>{const e=document.getElementById('pv-msg');if(e)e.textContent=t};
   async function openPreview(){
     pvShell('<p class="pv-wait">PDFを作っています…</p>','<button class="btn" data-pv="close">閉じる</button>');
     try{const r=await ensurePdf();pvShell(`<img src="${r.img}" alt="${esc(docTitle(d,kind))}のPDF">`,pvFoot());if(d.st.pdf)pvMsg('保存済みです。この内容を送ります。')}
     catch(e){pvShell('<p class="pv-wait">PDFを作れませんでした：'+esc((e&&e.message)||'不明')+'</p>','<button class="btn" data-pv="close">閉じる</button>')}
   }
-  async function doSave(local,b){
+  async function doSave(local,b,andSend){
     const toDrive=gReady()&&!local;
     if(b)b.disabled=true;
     const at=stamp();let sheetNote='';
@@ -1071,44 +1083,74 @@ function bindKeep(d,kind,rerender){
       d._doneAt=at;
       const r=await ensurePdf();
       if(toDrive){
-        pvMsg('スプレッドシートを作っています…');
-        let x=null;try{x=await buildXlsx(d,kind)}catch(e){sheetNote='（スプレッドシートは作れませんでした：'+((e&&e.message)||'不明')+'）'}
+        let x=null;if(!sheetOff()){pvMsg('スプレッドシートを作っています…');try{x=await buildXlsx(d,kind)}catch(e){sheetNote='（スプレッドシートは作れませんでした：'+((e&&e.message)||'不明')+'）'}}
         pvMsg('Googleドライブに保存しています…');
         const stem=stemOf(d,kind,at);
         const j=await driveSaveVersion(d,kind,stem,r.blob,x);
         d.driveUrl=isHttps(j.url)?j.url:'';d.folderUrl=isHttps(j.folderUrl)?j.folderUrl:'';d.sheetUrl=isHttps(j.sheetUrl)?j.sheetUrl:'';d.savedBy=G.email||'';d.savedFile=stem;
         if(j.sheetErr)sheetNote='（スプレッドシートは保存できませんでした：'+j.sheetErr+'）';
         if(ui.hist&&ui.hist.no===d.no)ui.hist=null;
+        // 作成中に上書きしていたファイルは、作成完了したら片付ける（日時付きの版が残ります）
+        for(const id of (d.draftIds||[])){try{await trashFile(id)}catch(e){}}d.draftIds=[];d.draftUrl='';
       }else{await DL.save({filename:fileName(d,kind),data:r.blob})}
       delete d._doneAt;d.savedAt=at;if(!d.st.pdf)d.st.pdf=at;save();PV.key=pkey();
-      const done=toDrive?'マイドライブの「'+APP_FOLDER+' ／ '+folderOf(d,kind)+'」に '+stShort(at)+' の版としてPDF'+(sheetNote?'':'とスプレッドシート')+'を保存しました。'+sheetNote:'この端末に保存しました。';
+      const done=toDrive?'作成完了しました。マイドライブの「'+APP_FOLDER+' ／ '+folderOf(d,kind)+'」に '+stShort(at)+' の版としてPDF'+(sheetNote||sheetOff()?'':'とスプレッドシート')+'を保存しました。'+sheetNote:'作成完了しました。この端末に保存しました。';
       ui.flash=done;rerender();
-      pvShell(`<img src="${r.img}" alt="">`,pvFoot());pvMsg('✓ '+done+' 続けてLINEやメールで送れます。');
+      pvShell(`<img src="${r.img}" alt="">`,pvFoot());pvMsg('✓ '+done+' 下のボタンからLINEやメールで送れます。');
+      if(andSend)send('share',null,true);
     }catch(e){if(b)b.disabled=false;pvMsg('保存できませんでした：'+((e&&(e.message||e.code))||'不明なエラー'))}
   }
-  function pvAct(a,b){if(a==='close')closePv();else if(a==='save')doSave(false,b);else if(a==='local')doSave(true,b)}
-  async function send(a,b){
+  function pvAct(a,b){if(a==='close')closePv();else if(a==='save')doSave(false,b,true);else if(a==='local')doSave(true,b,true)}
+  // 確認画面を開かずに「作成完了して送る」
+  function complete(){pvShell('<p class="pv-wait">PDFを作って保存しています…</p>','<button class="btn" data-pv="close">閉じる</button>');doSave(false,null,true)}
+  // 作成中として保存：同じ名前のファイルに上書き（古いものはゴミ箱へ）
+  async function draft(b){
+    const m=msg();const say=t=>{if(m)m.textContent=t};
+    if(b)b.disabled=true;
+    try{
+      if(!signedIn()){say('Googleにログインしてください…');await getToken();paintLogin()}
+      say('PDFを作っています…');const r=await ensurePdf();
+      let x=null;if(!sheetOff()){say('スプレッドシートを作っています…');try{x=await buildXlsx(d,kind)}catch(e){}}
+      say('ドライブに上書き保存しています…');
+      const folder=await ensureFolder(d,kind);const stem=draftStem(d,kind);const ap={app:'hachu',kind:'hachu-draft',did:d.id};
+      const old=(d.draftIds||[]).slice();
+      const f=await driveUpload({name:stem+'.pdf',parents:[folder.id],mimeType:'application/pdf',appProperties:ap,blob:r.blob});
+      const ids=[f.id];if(x){try{const sh=await driveUpload({name:stem,parents:[folder.id],mimeType:'application/vnd.google-apps.spreadsheet',appProperties:ap,blob:x});ids.push(sh.id)}catch(e){}}
+      for(const id of old){try{await trashFile(id)}catch(e){}}
+      d.draftIds=ids;d.draftUrl=isHttps(f.webViewLink)?f.webViewLink:'';d.draftAt=stamp();save();
+      ui.flash='作成中として '+stShort(d.draftAt)+' に上書き保存しました（'+folderOf(d,kind)+'）。';rerender();
+    }catch(e){if(b)b.disabled=false;say('保存できませんでした：'+((e&&e.message)||'不明'))}
+  }
+  async function send(a,b,auto){
     const say=t=>{if(!pv.hidden)pvMsg(t);else{const m=msg();if(m)m.textContent=t}};
     try{
       if(a==='share'){
         const r=await ensurePdf();const file=new File([r.blob],fileName(d,kind),{type:'application/pdf'});
         if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:docTitle(d,kind),text:shortText()});say('送信画面を開きました。')}
+        else if(auto)say('✓ 作成完了・保存しました。このパソコンからはPDF付きで直接送れないので、「PDFを端末に保存」してLINEやメールに添付してください（スマホならそのまま送る画面が開きます）。');
         else say('この端末ではPDF付きで直接送れません。「PDFを端末に保存」してから、LINEやメールに添付してください。（スマホならPDF付きで送れます）');
       }else if(a==='mail'){location.href='mailto:?subject='+encodeURIComponent(docTitle(d,kind)+' '+d.no)+'&body='+encodeURIComponent(fullText()+'\n\n（PDFを添付してください）');say('メールを開きました。保存したPDFを添付して送ってください。')}
       else if(a==='line'){window.open('https://line.me/R/share?text='+encodeURIComponent(fullText()),'_blank','noopener');say('LINEを開きました（文面だけです。PDFは付きません）。')}
       else if(a==='copy'){const box=document.getElementById('k-box');copyText(fullText(),box);say('文面をコピーしました。')}
       else if(a==='local'){const r=await ensurePdf();await DL.save({filename:fileName(d,kind),data:r.blob});say('PDFを端末に保存しました。')}
       else if(a==='xlsx'){say('エクセルを作っています…');const x=await buildXlsx(d,kind);await DL.save({filename:fileName(d,kind).replace(/\.pdf$/,'')+'.xlsx',data:x});say('エクセルを端末に保存しました。')}
-    }catch(e){if(e&&e.name==='AbortError')return;say('うまくいきませんでした：'+((e&&e.message)||'不明'))}
+    }catch(e){if(e&&e.name==='AbortError')return;if(auto&&e&&e.name==='NotAllowedError'){say('作成完了しました。下の「LINE・メールで送る」を押してください。');return}say('うまくいきませんでした：'+((e&&e.message)||'不明'))}
   }
   document.querySelectorAll('[data-flow="preview"]').forEach(b=>b.onclick=openPreview);
+  document.querySelectorAll('[data-flow="complete"]').forEach(b=>b.onclick=complete);
+  document.querySelectorAll('[data-flow="draft"]').forEach(b=>b.onclick=()=>draft(b));
+  if(!d.st.pdf&&gReady()&&!sheetOff())setTimeout(()=>{loadExcel().catch(()=>{})},1500);
   document.querySelectorAll('#keep [data-send], .mbar [data-send]').forEach(b=>b.onclick=()=>send(b.dataset.send,b));
   if(d.st.pdf&&!d.replacedBy)setTimeout(()=>{ensurePdf().catch(()=>{})},300);
   const hd=document.getElementById('k-hist');
   if(hd){hd.ontoggle=()=>{ui.histOpen=hd.open;if(hd.open&&signedIn()&&!(ui.hist&&ui.hist.no===d.no))loadHist(d)};bindHist(d);if(hd.open&&signedIn()&&!(ui.hist&&ui.hist.no===d.no))loadHist(d)}
   document.querySelectorAll('[data-keep]').forEach(b=>b.onclick=()=>{
     const a=b.dataset.keep;
-    if(a==='rev'){const nd=JSON.parse(JSON.stringify(d));nd.id=uid();nd.ver=(d.ver||1)+1;nd.prevVer=d.ver||1;nd.st={pdf:null,fax:null,paper:null};nd.driveUrl='';nd.folderUrl='';nd.sheetUrl='';nd.savedFile='';nd.savedAt='';nd.date=todayISO();nd.createdAt=todayISO();delete nd.sample;delete nd.replacedBy;d.replacedBy=nd.id;S[kind].unshift(nd);save();ui[kind+'Id']=nd.id;ui.flash='第'+nd.ver+'版を作りました。変更点を入力して、確認・保存・送信をし直してください。';rerender()}
+    if(a==='rev'){const nd=JSON.parse(JSON.stringify(d));nd.id=uid();nd.ver=(d.ver||1)+1;nd.prevVer=d.ver||1;nd.st={pdf:null,fax:null,paper:null};nd.driveUrl='';nd.folderUrl='';nd.sheetUrl='';nd.savedFile='';nd.savedAt='';nd.date=todayISO();nd.createdAt=todayISO();delete nd.sample;nd.draftIds=[];nd.draftUrl='';delete nd.replacedBy;d.replacedBy=nd.id;S[kind].unshift(nd);save();ui[kind+'Id']=nd.id;ui.flash='第'+nd.ver+'版を作りました。変更点を入力して、確認・保存・送信をし直してください。';rerender()}
+    else if(a==='fix'){const box=document.getElementById('k-fixbox');box.innerHTML='<span>この書類は、もう相手に送りましたか？</span><button class="btn" data-fx="sent">送った（第'+((d.ver||1)+1)+'版を作る）</button><button class="btn" data-fx="notyet">まだ送っていない（作成中に戻す）</button><button class="btn" data-fx="cancel">やめる</button>';
+      box.querySelector('[data-fx=sent]').onclick=()=>{b.dataset.keep='rev';b.onclick()};
+      box.querySelector('[data-fx=notyet]').onclick=()=>{d.st={pdf:null,fax:null,paper:null};save();ui.flash='作成中に戻しました。直してから、もう一度「作成完了して送る」を押してください。';rerender()};
+      box.querySelector('[data-fx=cancel]').onclick=rerender;}
     else if(a==='unlock'){const box=b.parentElement;box.innerHTML='<span>保存済みのPDFと中身が食い違う恐れがあります。送る前の修正だけにしてください。</span><button class="btn danger" id="k-unyes">作成中に戻す</button><button class="btn" id="k-unno">やめる</button>';document.getElementById('k-unno').onclick=rerender;document.getElementById('k-unyes').onclick=()=>{d.st={pdf:null,fax:null,paper:null};save();rerender()}}
     else if(a==='gonew'){ui[kind+'Id']=d.replacedBy;rerender()}
   });
@@ -1138,16 +1180,23 @@ const roomTxt=r=>r?String(r).replace(/号室$/,'')+'号室':'';
 function propOf(d,kind){return (kind==='irai'?[d.bukken,roomTxt(d.room)].filter(Boolean).join(' '):String(d.genba||'')).trim()}
 const vendorOf=d=>String(d.to||'').trim();
 function firstLine(d,kind){if(kind==='irai')return(String(d.content||'').split('\n').find(s=>s.trim())||'').trim();return(d.items||[]).map(i=>i.name).filter(Boolean).join('、')}
-function openDoc(kind,id){ui.tab=kind;ui.doc=kind;ui[kind+'Id']=id;ui.flash='';ui.hist=null;render();window.scrollTo(0,0)}
+function openDoc(kind,id){ui.tab=kind;ui.doc=kind;ui[kind+'Id']=id;ui.flash='';ui.flashTop=0;ui.hist=null;render();window.scrollTo(0,0)}
 function closeDoc(){ui.doc=null;render();window.scrollTo(0,0)}
 const F=k=>{const f=(ui.f=ui.f||{})[k]||(ui.f[k]={q:'',prop:'',vendor:'',sort:'date',old:false});if(!f.st)f.st='';return f};
 
 /* 複製：中身をすべて写し、日付は今日・No.は新しく。保存・送信の記録や版は引き継がない */
 function dupDoc(kind,src){
   const nd=JSON.parse(JSON.stringify(src));
-  ['driveUrl','folderUrl','sheetUrl','savedFile','savedAt','savedBy','sample','driveFolder','folderId','folderName','replacedBy','prevVer','updatedAt','fromKotei','masterId','anken'].forEach(k=>delete nd[k]);
+  ['driveUrl','folderUrl','sheetUrl','savedFile','savedAt','savedBy','sample','driveFolder','folderId','folderName','draftIds','draftUrl','draftAt','replacedBy','prevVer','updatedAt','fromKotei','masterId','anken'].forEach(k=>delete nd[k]);
   Object.assign(nd,{id:uid(),no:nextNo(kind),date:todayISO(),createdAt:todayISO(),ver:1,status:'下書き',st:{pdf:null,fax:null,paper:null},dupOf:src.no});
   norm(nd);S[kind].unshift(nd);save();return nd;
+}
+function startDup(kind,src){
+  const nd=dupDoc(kind,src);
+  if(kind==='irai'){nd.datetime='';ui.focusK='datetime'}else{(nd.items||[]).forEach(i=>{i.due=''});ui.focusK='due'}
+  save();ui.flashTop=1;ui.flash=`No.${src.no} を複製しました。${kind==='irai'?'施工日時':'納期'}は空にしてあります。入れてから、変わるところを直してください。`;
+  ui.doc=kind;ui.tab=kind;ui[kind+'Id']=nd.id;ui.hist=null;render();
+  setTimeout(()=>{const el=ui.focusK==='due'?document.querySelector('#s-form [data-f="due"]'):document.querySelector('#i-form [data-k="datetime"]');ui.focusK=null;if(el){el.classList.add('need');el.scrollIntoView({block:'center'});el.focus();el.addEventListener('input',()=>el.classList.remove('need'),{once:true})}},50);
 }
 function newBlank(kind){
   if(kind==='irai')return newIrai();
@@ -1163,10 +1212,11 @@ function renderList(kind){
   if(f.vendor&&!vends.includes(f.vendor))f.vendor='';
   const nm=kind==='irai'?'工事依頼書':'資材注文書';
   view.innerHTML=`<div class="listtop">
-      <button class="btn primary big" id="l-new">＋ 白紙から作る</button>
+      <button class="btn primary big" id="l-dupmode" ${all.length?'':'disabled'}>＋ 前の${kind==='irai'?'依頼書':'注文書'}から複製して作る</button>
+      <button class="btn" id="l-new">白紙から作る</button>
       ${kind==='irai'?'<button class="btn" id="l-imp">工程表から取り込む</button>':''}
-      <span class="hint">似た${kind==='irai'?'依頼書':'注文書'}があれば、一覧の「複製して作る」が早いです。</span>
     </div>
+    ${ui.dupMode===kind?`<div class="note dupnote">複製する${kind==='irai'?'依頼書':'注文書'}を下の一覧から選んでください。物件名・発注先で絞り込むと早く見つかります。 <button class="btn small" id="l-dupcancel">やめる</button></div>`:''}
     ${kind==='irai'?`<div class="panel form" id="l-impbox" hidden style="margin-bottom:12px">
       <label class="field"><span>工程表アプリの「発注書アプリへ渡す」でコピーした内容を貼り付けてください</span><textarea id="l-imptext" rows="7" placeholder="【工程表から発注書へ】&#10;宛先：…"></textarea></label>
       <div class="actions"><button class="btn primary" id="l-impgo">取り込んで依頼書を作る</button><button class="btn" id="l-impcancel">やめる</button><span class="hint" id="l-impmsg"></span></div>
@@ -1187,7 +1237,7 @@ function renderList(kind){
       const pn=propOf(d,kind);
       const head=f.sort==='vendor'?(pn||'物件名なし'):f.sort==='prop'?(vendorOf(d)?d.to+' '+d.honor:'宛先未入力'):[pn||'物件名なし',vendorOf(d)?d.to+' '+d.honor:'宛先未入力'].join('　／　');
       const sub=[jpShort(d.date),'No.'+d.no+(d.ver>1?' '+verText(d):'')].join('・');
-      return `<div class="lrow${d.replacedBy?' old':''}"><button class="drow" data-open="${d.id}"><b class="dr-h">${esc(head)}</b><span class="status ${stCls(d)}">${esc(stLabel(d))}</span><span class="dr-s">${esc(sub)}</span>${firstLine(d,kind)?`<span class="dr-c">${esc(firstLine(d,kind))}</span>`:''}</button><button class="btn dupbtn" data-dup="${d.id}" title="この${kind==='irai'?'依頼書':'注文書'}を写して新しく作る">複製して<br>作る</button></div>`;
+      return `<div class="lrow${d.replacedBy?' old':''}${ui.dupMode===kind?' pick':''}"><button class="drow" data-open="${d.id}"><b class="dr-h">${esc(head)}</b><span class="status ${stCls(d)}">${esc(stLabel(d))}</span><span class="dr-s">${esc(sub)}</span>${firstLine(d,kind)?`<span class="dr-c">${esc(firstLine(d,kind))}</span>`:''}</button><button class="btn dupbtn" data-dup="${d.id}" title="この${kind==='irai'?'依頼書':'注文書'}を写して新しく作る">複製して<br>作る</button></div>`;
     };
     let html='';
     if(!ds.length)html=`<p class="hint">${all.length?'条件に合う'+nm+'はありません。':'まだ'+nm+'はありません。「＋ 白紙から作る」から始めてください。'}</p>`;
@@ -1198,8 +1248,9 @@ function renderList(kind){
       html=[...g.entries()].map(([k,a])=>`<div class="grp-h"><b>${f.sort==='prop'?'🏠 ':'🔧 '}${esc(k)}</b><span class="hint">${liveOf(a)}件${unsavedOf(a)?'・作成中 '+unsavedOf(a)+'件':''}</span></div><div class="dlist">${a.map(row).join('')}</div>`).join('');
     }
     const box=document.getElementById('l-list');box.innerHTML=`<p class="hint" style="margin:8px 0 6px">${ds.length}件</p>`+html;
-    box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openDoc(kind,b.dataset.open));
-    box.querySelectorAll('[data-dup]').forEach(b=>b.onclick=()=>{const src=S[kind].find(x=>x.id===b.dataset.dup);if(!src)return;const nd=dupDoc(kind,src);ui.flash=`No.${src.no} を複製しました。変わるところ（施工日時など）を直して保存してください。`;ui.doc=kind;ui[kind+'Id']=nd.id;ui.hist=null;render();window.scrollTo(0,0)});
+    const dup=id=>{const src=S[kind].find(x=>x.id===id);if(!src)return;ui.dupMode=null;startDup(kind,src)};
+    box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>ui.dupMode===kind?dup(b.dataset.open):openDoc(kind,b.dataset.open));
+    box.querySelectorAll('[data-dup]').forEach(b=>b.onclick=()=>dup(b.dataset.dup));
   };
   paint();
   const g=id=>document.getElementById(id);
@@ -1209,7 +1260,9 @@ function renderList(kind){
   g('l-st').onchange=e=>{f.st=e.target.value;saveNav();paint()};
   g('l-sort').onchange=e=>{f.sort=e.target.value;saveNav();paint()};
   g('l-old').onchange=e=>{f.old=e.target.checked;render()};
-  g('l-new').onclick=()=>openDoc(kind,newBlank(kind).id);
+  g('l-new').onclick=()=>{ui.dupMode=null;openDoc(kind,newBlank(kind).id)};
+  g('l-dupmode').onclick=()=>{ui.dupMode=kind;render();const q=g('l-q');if(q)q.focus()};
+  if(g('l-dupcancel'))g('l-dupcancel').onclick=()=>{ui.dupMode=null;render()};
   if(kind==='irai'){
     g('l-imp').onclick=()=>{g('l-impbox').hidden=false;g('l-imptext').focus()};
     g('l-impcancel').onclick=()=>{g('l-impbox').hidden=true};
@@ -1252,18 +1305,33 @@ function docHead(d,kind){
     <div class="bb-t"><b>${esc(docTitle(d,kind))}　No.${esc(d.no)}${d.ver>1?' '+esc(verText(d)):''}</b><small>${esc([propOf(d,kind),d.to].filter(Boolean).join('　／　')||'物件名・宛先を入力してください')}${d.dupOf?'・No.'+esc(d.dupOf)+' から複製':''}${d.fromKotei?'・工程表から取り込み':''}</small></div>
     <button class="btn" id="d-dup">複製して新しく作る</button>
     <span class="status ${stCls(d)}">${esc(stLabel(d))}</span></div>
-    ${ui.flash&&!d.st.pdf?`<div class="note" style="margin-bottom:12px" id="d-flash">${esc(ui.flash)}</div>`:''}${(!d.st.pdf&&(ui.flash=''))||''}`;
+    ${ui.flash&&ui.flashTop?`<div class="note" style="margin-bottom:12px" id="d-flash">${esc(ui.flash)}</div>`:''}${(ui.flashTop&&(ui.flashTop=ui.flash=''))||''}`;
 }
 function bindDocHead(d,kind){
   document.getElementById('d-back').onclick=closeDoc;
-  document.getElementById('d-dup').onclick=()=>{const nd=dupDoc(kind,d);ui.flash=`No.${d.no} を複製しました。変わるところ（施工日時など）を直して保存してください。`;ui.doc=kind;ui[kind+'Id']=nd.id;ui.hist=null;render();window.scrollTo(0,0)};
+  document.getElementById('d-dup').onclick=()=>startDup(kind,d);
   // 物件名・宛先を入れ終えたら、前回の内容で空いている欄を埋める
   const form=document.getElementById(kind==='irai'?'i-form':'s-form');
   if(form&&!d.st.pdf)form.addEventListener('change',e=>{const k=e.target.dataset.k;if(k!=='bukken'&&k!=='room'&&k!=='to'&&k!=='genba')return;
-    const got=fillFromPast(d,kind);if(!got.length)return;save();ui.flash='前回の内容から「'+got.join('・')+'」を入れました。違う場合は直してください。';
+    const got=fillFromPast(d,kind);if(!got.length)return;save();ui.flashTop=1;ui.flash='前回の内容から「'+got.join('・')+'」を入れました。違う場合は直してください。';
     const y=window.scrollY;render();window.scrollTo(0,y)});
 }
-function deleteDoc(kind,d){S[kind]=S[kind].filter(x=>x!==d);S[kind].forEach(x=>{if(x.replacedBy===d.id)delete x.replacedBy});ui[kind+'Id']=null;save();closeDoc()}
+function isBlankDoc(d,kind){if(d.st.pdf||d.sample||d.replacedBy||d.ver>1)return false;if(kind==='irai')return !String(d.to||'').trim()&&!String(d.bukken||'').trim()&&!String(d.content||'').trim()&&!String(d.datetime||'').trim()&&!String(d.address||'').trim()&&!linesOf(d).length;return !String(d.to||'').trim()&&!String(d.genba||'').trim()&&!(d.items||[]).some(i=>String(i.name||'').trim())}
+// 一覧に戻ったとき、何も入力していない書類は消す（ドライブには何も作られていません）
+function purgeBlank(){let n=0;['irai','shizai'].forEach(k=>{const keep=S[k].filter(d=>!(isBlankDoc(d,k)&&!(ui.doc===k&&ui[k+'Id']===d.id)));n+=S[k].length-keep.length;S[k]=keep});if(n)save()}
+// 削除した書類のドライブのフォルダ：作成中のファイルはゴミ箱へ、フォルダが空になればフォルダもゴミ箱へ（作成完了の版は残します）
+function queueTrash(d){const q=JSON.parse(lsg('trashq')||'[]');if(d.folderId||(d.draftIds||[]).length)q.push({folder:d.folderId||'',files:d.draftIds||[]});lsg('trashq',JSON.stringify(q))}
+async function runTrash(){
+  let q=[];try{q=JSON.parse(lsg('trashq')||'[]')}catch(e){}if(!q.length)return;
+  const rest=[];
+  for(const t of q){try{
+    for(const id of t.files)await trashFile(id).catch(()=>{});
+    const used=[...S.irai,...S.shizai].some(x=>x.folderId&&x.folderId===t.folder);
+    if(t.folder&&!used){const k=await listFiles(`'${t.folder}' in parents and trashed=false`,'id');if(!k.length)await trashFile(t.folder)}
+  }catch(e){rest.push(t)}}
+  lsg('trashq',JSON.stringify(rest));
+}
+function deleteDoc(kind,d){if(!S[kind].some(x=>x!==d&&x.no===d.no))queueTrash(d);else if((d.draftIds||[]).length)queueTrash({folderId:'',draftIds:d.draftIds});S[kind]=S[kind].filter(x=>x!==d);S[kind].forEach(x=>{if(x.replacedBy===d.id)delete x.replacedBy});ui[kind+'Id']=null;save();closeDoc()}
 
 /* 以前の版の注文書には「現場名」が無いので、物件から入れておく（1回だけ） */
 function upgradeDocs(){
@@ -1488,11 +1556,12 @@ function renderSettei(){
   view.innerHTML=`<div class="settings">
     <div class="panel form"><h3>自社情報（${APP==='kotei'?'工程表の緊急連絡先':'帳票の差出人'}）</h3>${fld('name','会社名')}${fld('address','住所')}<div class="form g2">${fld('tel','TEL')}${fld('fax','FAX')}</div><div class="form g2">${fld('tantou','担当者')}${fld('mobile','担当者の携帯')}</div></div>
     ${APP==='kotei'?ta('vendors','施工業者','1行に1社。工程表の施工業者の候補になります。')+ta('trades','工事内容','工程表の行の候補です。'):ta('vendors','施工業者・仕入先','1行に1社。依頼書・注文書の宛先の候補になります。')+ta('keys','鍵保管場所','依頼書の選択肢です。')+ta('places','納品場所','資材注文書の選択肢です。')+ta('rules','依頼書の注意事項（新規作成時の初期値）','1行に1つ。')}
-    <div class="panel"><h3>Googleドライブ保存</h3><p class="hint" style="margin:0">接続・解除は画面上部の「Googleドライブ」の枠から行います。保存先はログインしたアカウントのマイドライブ「${APP_FOLDER}」フォルダの中に、発注書ごとに「日付_【作成中】_発注先_物件名」のフォルダを作ります。作成中は作った日、作成完了（ドライブに保存）すると完了した日と【作成完了】に名前が自動で変わります（第2版なども同じフォルダに入ります）。保存するたびに「日時_工事依頼書_宛先_No.」のPDFとスプレッドシートが残ります。</p></div>
+    <div class="panel"><h3>Googleドライブ保存</h3><label class="chk" style="display:flex;gap:8px;align-items:center;margin:0 0 8px"><input type="checkbox" id="set-sheet" ${sheetOff()?'':'checked'}> PDFといっしょにスプレッドシートも保存する</label><p class="hint" style="margin:0">接続・解除は画面上部の「Googleドライブ」の枠から行います。保存先はログインしたアカウントのマイドライブ「${APP_FOLDER}」フォルダの中に、発注書ごとに「日付_【作成中】_発注先_物件名」のフォルダを作ります。作成中は作った日、作成完了（ドライブに保存）すると完了した日と【作成完了】に名前が自動で変わります（第2版なども同じフォルダに入ります）。保存するたびに「日時_工事依頼書_宛先_No.」のPDFとスプレッドシートが残ります。</p></div>
     <div class="panel" style="grid-column:1/-1"><h3>作成中データのバックアップ（日ごと）</h3><p class="hint" style="margin:0 0 6px">接続中は、入力した内容（物件・依頼書・注文書・設定）が自動でドライブの「${APP_FOLDER} ／ ${DATA_FOLDER}」に送られ、同じアカウントのパソコン・スマホで共有されます。あわせて1日ごとにバックアップを残します。前の日の状態に戻したり、古いバックアップを削除したりできます。</p><div id="bk-body">${bkBody()}</div></div>
     <div class="panel"><h3>データ</h3><p class="hint" style="margin:0 0 8px">サンプルに戻すと、物件と書類はすべて消えます。ドライブに接続していると、ほかの端末からも消えます（保存したPDF・スプレッドシートと日ごとのバックアップは残ります）。</p><div class="actions" id="reset-box"><button class="btn danger" id="reset">サンプルに戻す</button></div></div>
   </div>`;
   bindBk();if(signedIn()&&!(ui.bk&&!ui.bk.err))loadBk();
+  document.getElementById('set-sheet').onchange=e=>{S.lists.sheetOff=!e.target.checked;save()};
   view.querySelectorAll('[data-c]').forEach(el=>el.oninput=()=>{c[el.dataset.c]=el.value;save()});
   view.querySelectorAll('[data-l]').forEach(el=>el.oninput=()=>{L[el.dataset.l]=el.value.split('\n').map(s=>s.trim()).filter(Boolean);save()});
   document.getElementById('reset').onclick=()=>{const b=document.getElementById('reset-box');b.innerHTML='<span>本当に戻しますか？</span><button class="btn danger" id="r-yes">戻す</button><button class="btn" id="r-no">やめる</button>';

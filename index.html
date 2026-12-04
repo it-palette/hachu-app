@@ -940,6 +940,7 @@ function mapUrlOf(o){
   return a?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a):'';
 }
 function mapEmbedOf(o){const q=coordOf(o.mapPos)||String(o.address||'').trim();return q?'https://maps.google.com/maps?q='+encodeURIComponent(q)+'&z=17&output=embed':''}
+
 const isHttps=u=>typeof u==='string'&&/^https:\/\//.test(u);
 const stamp=()=>{const d=new Date();return todayISO()+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
 const stShort=s=>{if(!s)return'';const [a,b]=s.split(' ');const p=parts(a);return p.m+'/'+p.d+(b?' '+b:'')};

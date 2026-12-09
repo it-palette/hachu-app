@@ -1056,10 +1056,24 @@ function bindKeep(d,kind,rerender){
   const msg=()=>document.getElementById('k-msg');
   const pv=document.getElementById('pv');
   const paperEl=()=>document.getElementById(kind==='irai'?'i-paper':'s-paper');
-  const pkey=()=>d.id+'|'+JSON.stringify(d);
+  // PDFの見た目に関係しない項目（同期・保存先の記録）は除いて、作り直しが要るかを判定する
+  const PK_SKIP={updatedAt:1,folderId:1,folderName:1,folderUrl:1,driveFolder:1,draftIds:1,draftUrl:1,draftAt:1,driveUrl:1,sheetUrl:1,savedBy:1,savedFile:1,savedAt:1,anken:1,replacedBy:1,_doneAt:1};
+  const pkey=()=>d.id+'|'+JSON.stringify(d,(k,v)=>PK_SKIP[k]?undefined:v);
   ui.flash='';
   async function ensurePdf(){if(PV.key===pkey()&&PV.blob)return PV;const r=await makePdf(paperEl());PV.key=pkey();PV.blob=r.blob;PV.img=r.img;return PV}
-  const shortText=()=>`${docTitle(d,kind)}（No.${d.no}${d.ver>1?'・'+verText(d):''}）をお送りします。${kind==='irai'&&d.bukken?'\n物件：'+d.bukken+(d.room?' '+d.room+'号室':''):''}\nご確認をお願いいたします。${S.company.name?'\n'+S.company.name:''}`;
+  // 送るときの文面（写真報告アプリと同じ形）
+  const shortText=()=>{const c=S.company||{};const who=String(d.to||'').trim()?d.to.trim()+(d.honor?' '+d.honor:''):'ご担当者様';
+    const what=(kind==='irai'?(String(d.bukken||'').trim()?d.bukken.trim()+(d.room?'（'+d.room+'号室）':'')+'の':''):(String(d.genba||'').trim()?d.genba.trim()+'の':''))+docTitle(d,kind)+(d.ver>1?'（'+verText(d)+'）':'');
+    return [who,'','いつもお世話になっております。',what+'を添付にてお送りします。','ご確認のほど、よろしくお願いいたします。','',[c.name,c.tantou].filter(x=>String(x||'').trim()).join(' ')].join('\n').replace(/\n+$/,'')};
+  // 送信画面はボタンを押したその場で開く必要がある（待つと文面がLINEに届かず、代わりに「blob:…」が送られることがある）。PDFは前もって作っておく
+  const shareData=()=>({files:[new File([PV.blob],fileName(d,kind),{type:'application/pdf'})],title:docTitle(d,kind),text:shortText()});
+  function shareNow(say){
+    if(!(PV.key===pkey()&&PV.blob))return false;
+    let data=null,can=false;try{data=shareData();can=!!(navigator.canShare&&navigator.canShare({files:data.files}))}catch(e){}
+    if(!can)return false;
+    navigator.share(data).then(()=>say('送信画面を開きました。'),e=>{if(e&&e.name==='AbortError')return;say('送信画面を開けませんでした。もう一度「LINE・メールで送る」を押してください。')});
+    return true;
+  }
   const fullText=()=>kind==='irai'?iraiText(d):shizaiText(d);
   function pvShell(body,foot){
     pv.hidden=false;document.body.style.overflow='hidden';
@@ -1127,9 +1141,9 @@ function bindKeep(d,kind,rerender){
     const say=t=>{if(!pv.hidden)pvMsg(t);else{const m=msg();if(m)m.textContent=t}};
     try{
       if(a==='share'){
-        const r=await ensurePdf();const file=new File([r.blob],fileName(d,kind),{type:'application/pdf'});
-        // iPhoneでは文面やタイトルを付けるとLINEに「blob:…」のURLが一緒に送られるため、PDFだけを渡す
-        if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});say('送信画面を開きました。')}
+        if(!auto&&shareNow(say))return;
+        const r=await ensurePdf();let can=false;try{can=!!(navigator.canShare&&navigator.canShare({files:shareData().files}))}catch(e){}
+        if(can)say(auto?'✓ 作成完了しました。下の「LINE・メールで送る」を押すと、文面つきでPDFを送れます。':'PDFの準備ができました。もう一度「LINE・メールで送る」を押してください。');
         else if(auto)say('✓ 作成完了・保存しました。このパソコンからはPDF付きで直接送れないので、「PDFを端末に保存」してLINEやメールに添付してください（スマホならそのまま送る画面が開きます）。');
         else say('この端末ではPDF付きで直接送れません。「PDFを端末に保存」してから、LINEやメールに添付してください。（スマホならPDF付きで送れます）');
       }else if(a==='mail'){location.href='mailto:?subject='+encodeURIComponent(docTitle(d,kind)+' '+d.no)+'&body='+encodeURIComponent(fullText()+'\n\n（PDFを添付してください）');say('メールを開きました。保存したPDFを添付して送ってください。')}

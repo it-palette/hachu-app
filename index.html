@@ -1128,7 +1128,8 @@ function bindKeep(d,kind,rerender){
     try{
       if(a==='share'){
         const r=await ensurePdf();const file=new File([r.blob],fileName(d,kind),{type:'application/pdf'});
-        if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:docTitle(d,kind),text:shortText()});say('送信画面を開きました。')}
+        // iPhoneでは文面やタイトルを付けるとLINEに「blob:…」のURLが一緒に送られるため、PDFだけを渡す
+        if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});say('送信画面を開きました。')}
         else if(auto)say('✓ 作成完了・保存しました。このパソコンからはPDF付きで直接送れないので、「PDFを端末に保存」してLINEやメールに添付してください（スマホならそのまま送る画面が開きます）。');
         else say('この端末ではPDF付きで直接送れません。「PDFを端末に保存」してから、LINEやメールに添付してください。（スマホならPDF付きで送れます）');
       }else if(a==='mail'){location.href='mailto:?subject='+encodeURIComponent(docTitle(d,kind)+' '+d.no)+'&body='+encodeURIComponent(fullText()+'\n\n（PDFを添付してください）');say('メールを開きました。保存したPDFを添付して送ってください。')}

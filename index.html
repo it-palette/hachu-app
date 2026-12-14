@@ -1565,6 +1565,103 @@ function shizaiText(d){
   return [`【資材注文書】${d.no}${d.ver>1?'（'+verText(d)+'・変更）':''}`,`${d.to} ${d.honor}`,'','いつもお世話になります。下記資材を注文しますので宜しくお願いします。','',...d.items.filter(i=>i.name).map(i=>`・${i.name}　${i.qty}　納期 ${i.due}${i.note?'　（'+i.note+'）':''}`),'',`【納品場所】${d.place}${d.placeNote?' '+d.placeNote:''}`,d.remarks?'備考：'+d.remarks:'','',[c.name,c.tel&&'TEL '+c.tel,c.tantou&&'担当 '+c.tantou].filter(Boolean).join('　')].filter(x=>x!==null).join('\n');
 }
 
+const XP={app:'hachu',unit:'物件・書類',appName:'発注書アプリ',name:'発注書データ',what:'自社情報・設定の一覧（業者・鍵保管場所など）・物件・工事依頼書・資材注文書',
+  cols:[['master','物件','master:'],['irai','工事依頼書','irai:'],['shizai','資材注文書','shizai:']],
+  valid:R=>Array.isArray(R.irai)||Array.isArray(R.shizai)||Array.isArray(R.master)||!!R.company,
+  isSample:(c,o)=>c==='master'?isSample(o):!!(o.sample&&!o.updatedAt),
+  after:()=>{normSync();S.irai.forEach(norm);S.shizai.forEach(norm);ui.doc=null;ui.mid=null;ui.hist=null;ui.iraiId=null;ui.shizaiId=null}};
+/* ---------- データの書き出し・読み込み（別のGoogleアカウント・別の端末へ移す） ---------- */
+const XPK=KEY+':before-import';
+const xpCount=R=>XP.cols.filter(x=>x[1]).map(([c,l])=>l+' '+(Array.isArray(R[c])?R[c].filter(o=>!(o.sample&&!o.updatedAt)).length:0)+'件').join('、');
+function xpName(){const d=new Date();return XP.name+'_書き出し_'+todayISO().replace(/-/g,'')+'-'+pad(d.getHours())+pad(d.getMinutes())+'.json'}
+function xpBlob(o){return new Blob([JSON.stringify(o)],{type:'application/json'})}
+function xpSaveFile(o,name){DL.save({filename:name,data:xpBlob(o)})}
+function xpCanShare(){try{return !!(navigator.canShare&&navigator.canShare({files:[new File(['{}'],'a.json',{type:'application/json'})]}))}catch(e){return false}}
+function xpBefore(){try{return JSON.parse(localStorage.getItem(XPK)||'null')}catch(e){return null}}
+function xpPanel(){
+  const b=xpBefore();
+  return `<div class="panel" style="grid-column:1/-1"><h3>データの書き出し・読み込み（別のアカウント・別の端末へ移す）</h3>
+    <p class="hint" style="margin:0 0 8px">同じGoogleアカウントなら、ドライブ接続で自動的に共有されます。<b>別のGoogleアカウント</b>や、接続していない端末で同じデータを使うときは、ここで書き出したファイルを、移したい先のアプリの「読み込む」で取り込んでください。ファイルには${esc(XP.what)}がすべて入ります。</p>
+    <div class="actions"><button class="btn primary" id="xp-dl">書き出す（ファイルに保存）</button>${xpCanShare()?'<button class="btn" id="xp-share">書き出して送る（LINE・メールなど）</button>':''}<button class="btn" id="xp-in">ファイルから読み込む</button><input type="file" id="xp-file" accept=".json,application/json,text/plain" hidden></div>
+    ${b?`<div class="actions" style="margin-top:8px"><button class="btn small" id="xp-undo">読み込む前に戻す（${esc(fmtX(b.at))}の読み込み）</button></div>`:''}
+    <p class="hint" id="xp-msg" style="margin:6px 0 0"></p></div>`;
+}
+function fmtX(t){const d=new Date(t);return isNaN(d)?'':(d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes())}
+function xpMsg(t){const e=document.getElementById('xp-msg');if(e)e.textContent=t}
+function bindXp(){
+  const $=id=>document.getElementById(id);if(!$('xp-dl'))return;
+  $('xp-dl').onclick=()=>{xpSaveFile(Object.assign(payload(),{exported:true}),xpName());xpMsg('書き出しました。ダウンロード（ファイル）に「'+xpName()+'」ができます。このファイルを移したい先の端末に送って、そこで「ファイルから読み込む」を押してください。')};
+  if($('xp-share'))$('xp-share').onclick=()=>{const f=new File([JSON.stringify(Object.assign(payload(),{exported:true}))],xpName(),{type:'application/json'});
+    navigator.share({files:[f],title:XP.name}).then(()=>xpMsg('送信画面を開きました。'),e=>{if(e&&e.name==='AbortError')return;xpMsg('送信画面を開けませんでした。「書き出す（ファイルに保存）」を使ってください。')})};
+  $('xp-in').onclick=()=>{$('xp-file').value='';$('xp-file').click()};
+  $('xp-file').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();
+    r.onload=()=>{let R=null;try{R=JSON.parse(String(r.result).replace(/^﻿/,''))}catch(err){R=null}
+      if(R&&R.app&&R.app!==XP.app){xpMsg('このファイルは'+(R.app==='kotei'?'工程表アプリ':R.app==='hachu'?'発注書アプリ':'別のアプリ')+'のデータです。'+XP.appName+'で書き出したファイルを選んでください。');return}
+      if(!R||!XP.valid(R)){xpMsg('このファイルは読み込めません。'+XP.appName+'の「書き出す」で作ったファイルを選んでください。');return}
+      xpDialog(R,f.name)};
+    r.onerror=()=>xpMsg('ファイルを開けませんでした。');r.readAsText(f)};
+  if($('xp-undo'))$('xp-undo').onclick=()=>{const b=xpBefore();if(!b||!b.data)return;
+    showConfirm(`${fmtX(b.at)}に読み込む前の状態（${xpCount(b.data)}）に戻しますか？ それより後に入力した内容も消えます。`,async()=>{await xpApply(b.data,'replace',true,true);try{localStorage.removeItem(XPK)}catch(e){}renderSettei();xpMsg('読み込む前の状態に戻しました。')},'戻す')};
+}
+function xpDialog(R,fname){
+  const rc=R.company||{};const rl=R.lists||{};
+  editor.hidden=false;
+  const opt=(n,v,ch,t,h)=>`<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0;cursor:pointer"><input type="radio" name="${n}" value="${v}" ${ch?'checked':''} style="margin-top:4px"><span><b>${t}</b><br><span class="hint">${h}</span></span></label>`;
+  editor.innerHTML=`<h3>データを読み込む</h3>
+    <p style="margin:0 0 8px;font-size:13px">ファイル：${esc(fname)}<br>${R.savedAt?'書き出した日時：'+esc(fmtX(R.savedAt))+'<br>':''}${R.by?'書き出したアカウント：'+esc(R.by)+'<br>':''}会社名：${esc(rc.name||'（なし）')}　業者 ${(rl.vendors||[]).length}件<br>${esc(xpCount(R))}</p>
+    <div style="border-top:1px solid var(--line);padding-top:6px"><div class="hint">読み込む内容</div>
+      ${opt('xp-what','all',true,'設定と書類のすべて',esc(XP.what))}
+      ${opt('xp-what','set',false,'設定だけ','自社情報と、設定タブの一覧（業者など）だけ。書類は今のまま')}</div>
+    <div style="border-top:1px solid var(--line);padding-top:6px"><div class="hint">読み込み方</div>
+      ${opt('xp-how','add',true,'追加する（おすすめ）','今のデータは消さずに、ファイルの内容を足します。同じ書類はより新しい方を残します。業者などの一覧は合わせます。自社情報は空いている欄だけ埋めます。')}
+      ${opt('xp-how','replace',false,'置き換える','今のデータを消して、ファイルの内容と同じにします。')}</div>
+    <p class="hint" id="xp-warn" style="margin:6px 0 0"></p>
+    <div class="actions"><button class="btn primary" id="xp-go">読み込む</button><button class="btn" id="xp-no">やめる</button></div>`;
+  const val=n=>(editor.querySelector(`input[name="${n}"]:checked`)||{}).value;
+  const warn=()=>{const w=document.getElementById('xp-warn');const rep=val('xp-how')==='replace';
+    w.style.color=rep?'var(--danger)':'';w.textContent=rep?(val('xp-what')==='all'?'今の'+XP.what+'はすべてファイルの内容に入れ替わります。':'今の自社情報と設定の一覧がファイルの内容に入れ替わります。')+(signedIn()?'ドライブで共有しているほかの端末も同じになります。':''):''};
+  editor.querySelectorAll('input[type=radio]').forEach(x=>x.onchange=warn);warn();
+  document.getElementById('xp-no').onclick=()=>{editor.hidden=true};
+  document.getElementById('xp-go').onclick=()=>{const how=val('xp-how'),docs=val('xp-what')==='all';
+    const run=async()=>{editor.hidden=true;xpMsg('読み込んでいます…');const r=await xpApply(R,how,docs);renderSettei();xpMsg(r)};
+    if(how==='replace')showConfirm('本当に置き換えますか？ '+(docs?'今の'+XP.what:'今の自社情報と設定の一覧')+'はファイルの内容に入れ替わります。（あとで設定タブの「読み込む前に戻す」で元に戻せます）',run,'置き換える');
+    else run()};
+}
+async function xpApply(R,how,docs,isUndo){
+  R=JSON.parse(JSON.stringify(R));
+  // 戻せるように、読み込む前の内容を残す（この端末と、接続中ならドライブにも）
+  if(!isUndo){
+    const before={at:Date.now(),data:payload()};let kept=true;
+    try{localStorage.setItem(XPK,JSON.stringify(before))}catch(e){kept=false}
+    if(signedIn()){try{const folder=await dataFolder();const d=new Date();await driveUpload({name:XP.name+'_'+todayISO()+'_'+pad(d.getHours())+pad(d.getMinutes())+'_読み込む前.json',parents:[folder.id],mimeType:'application/json',appProperties:{app:XP.app,kind:XP.app+'-snap'},blob:xpBlob(before.data)});kept=true}catch(e){}}
+    if(!kept)xpSaveFile(before.data,XP.name+'_読み込む前_'+todayISO().replace(/-/g,'')+'.json');
+  }
+  const now=Date.now();let add=0,upd=0;
+  if(how==='replace'){
+    if(docs)XP.cols.forEach(([c,,pre])=>{if(!Array.isArray(R[c]))return;const rs=R[c];const keep=new Set(rs.map(o=>o.id));
+      S[c].forEach(o=>{if(!keep.has(o.id))S.deleted[pre+o.id]=now});
+      rs.forEach(o=>{o.updatedAt=now;delete S.deleted[pre+o.id]});S[c]=rs;add+=rs.length});
+    S.company=Object.assign({name:'',address:'',tel:'',fax:'',tantou:'',mobile:''},R.company||{});
+    S.lists=Object.assign({},S.lists,R.lists||{});
+  }else{
+    const c=S.company,rc=R.company||{};Object.keys(rc).forEach(k=>{if(rc[k]&&!String(c[k]||'').trim())c[k]=rc[k]});
+    const rl=R.lists||{};Object.keys(rl).forEach(k=>{if(Array.isArray(rl[k])){const a=Array.isArray(S.lists[k])?S.lists[k]:[];S.lists[k]=[...new Set([...a,...rl[k]])]}else if(S.lists[k]===undefined)S.lists[k]=rl[k]});
+    if(docs)XP.cols.forEach(([c,,pre])=>{const rs=(Array.isArray(R[c])?R[c]:[]).filter(o=>!(o.sample&&!o.updatedAt));if(!rs.length)return;
+      S[c]=S[c].filter(o=>!XP.isSample(c,o)); // 触っていないサンプルは外す
+      const newer=[];
+      rs.forEach(ro=>{delete S.deleted[pre+ro.id];const lo=S[c].find(x=>x.id===ro.id);
+        if(!lo){newer.push(ro);add++}
+        else if((ro.updatedAt||0)>(lo.updatedAt||0)){Object.keys(lo).forEach(k=>delete lo[k]);Object.assign(lo,ro);lo.updatedAt=now;upd++}});
+      newer.forEach(o=>o.updatedAt=now);S[c]=newer.concat(S[c])});
+  }
+  if(R.seq&&S.seq)Object.keys(R.seq).forEach(k=>{S.seq[k]=Math.max(S.seq[k]||0,R.seq[k]||0)});
+  S.metaAt=now;XP.after();
+  rebaseline();persist();
+  if(signedIn()){SYNC.gen++;lsg('dirty','1');syncNow(false)}
+  if(how==='replace')return '置き換えました。'+(docs?'（'+xpCount(S)+'）':'');
+  return '読み込みました。'+(docs?`${XP.unit} ${add}件を追加${upd?'、'+upd+'件を新しい内容に更新':''}しました。`:'')+'設定の一覧も合わせました。';
+}
+
 /* ---------- 設定 ---------- */
 function renderSettei(){
   const c=S.company;const L=S.lists;
@@ -1575,9 +1672,11 @@ function renderSettei(){
     ${APP==='kotei'?ta('vendors','施工業者','1行に1社。工程表の施工業者の候補になります。')+ta('trades','工事内容','工程表の行の候補です。'):ta('vendors','施工業者・仕入先','1行に1社。依頼書・注文書の宛先の候補になります。')+ta('keys','鍵保管場所','依頼書の選択肢です。')+ta('places','納品場所','資材注文書の選択肢です。')+ta('rules','依頼書の注意事項（新規作成時の初期値）','1行に1つ。')}
     <div class="panel"><h3>Googleドライブ保存</h3><label class="chk" style="display:flex;gap:8px;align-items:center;margin:0 0 8px"><input type="checkbox" id="set-sheet" ${sheetOff()?'':'checked'}> PDFといっしょにスプレッドシートも保存する</label><p class="hint" style="margin:0">接続・解除は画面上部の「Googleドライブ」の枠から行います。保存先はログインしたアカウントのマイドライブ「${APP_FOLDER}」フォルダの中に、発注書ごとに「日付_【作成中】_発注先_物件名」のフォルダを作ります。作成中は作った日、作成完了（ドライブに保存）すると完了した日と【作成完了】に名前が自動で変わります（第2版なども同じフォルダに入ります）。保存するたびに「日時_工事依頼書_宛先_No.」のPDFとスプレッドシートが残ります。</p></div>
     <div class="panel" style="grid-column:1/-1"><h3>作成中データのバックアップ（日ごと）</h3><p class="hint" style="margin:0 0 6px">接続中は、入力した内容（物件・依頼書・注文書・設定）が自動でドライブの「${APP_FOLDER} ／ ${DATA_FOLDER}」に送られ、同じアカウントのパソコン・スマホで共有されます。あわせて1日ごとにバックアップを残します。前の日の状態に戻したり、古いバックアップを削除したりできます。</p><div id="bk-body">${bkBody()}</div></div>
+    ${xpPanel()}
     <div class="panel"><h3>データ</h3><p class="hint" style="margin:0 0 8px">サンプルに戻すと、物件と書類はすべて消えます。ドライブに接続していると、ほかの端末からも消えます（保存したPDF・スプレッドシートと日ごとのバックアップは残ります）。</p><div class="actions" id="reset-box"><button class="btn danger" id="reset">サンプルに戻す</button></div></div>
   </div>`;
   bindBk();if(signedIn()&&!(ui.bk&&!ui.bk.err))loadBk();
+  bindXp();
   document.getElementById('set-sheet').onchange=e=>{S.lists.sheetOff=!e.target.checked;save()};
   view.querySelectorAll('[data-c]').forEach(el=>el.oninput=()=>{c[el.dataset.c]=el.value;save()});
   view.querySelectorAll('[data-l]').forEach(el=>el.oninput=()=>{L[el.dataset.l]=el.value.split('\n').map(s=>s.trim()).filter(Boolean);save()});
